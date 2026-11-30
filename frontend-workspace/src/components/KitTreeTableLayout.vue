@@ -58,7 +58,7 @@ function stopDrag() {
   window.removeEventListener('pointermove', moveDrag);
   window.removeEventListener('pointerup', stopDrag);
   window.removeEventListener('pointercancel', stopDrag);
-  document.body.classList.remove('jcc-tree-table-resizing');
+  document.body.classList.remove('kit-tree-table-resizing');
 }
 
 function startDrag(event) {
@@ -67,9 +67,9 @@ function startDrag(event) {
   startX = event.clientX;
   startWidth =
     treeWidth.value ??
-    layout.value?.querySelector('.jcc-tree-table__tree')?.getBoundingClientRect().width ??
+    layout.value?.querySelector('.kit-tree-table__tree')?.getBoundingClientRect().width ??
     200;
-  document.body.classList.add('jcc-tree-table-resizing');
+  document.body.classList.add('kit-tree-table-resizing');
   window.addEventListener('pointermove', moveDrag);
   window.addEventListener('pointerup', stopDrag);
   window.addEventListener('pointercancel', stopDrag);
@@ -100,18 +100,18 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="layout"
-    class="jcc-tree-table"
+    class="kit-tree-table"
     :class="{ 'is-mobile-open': mobileOpen }"
-    :style="treeWidth == null ? undefined : { '--jcc-tree-table-width': `${treeWidth}px` }"
+    :style="treeWidth == null ? undefined : { '--kit-tree-table-width': `${treeWidth}px` }"
   >
-    <aside class="jcc-tree-table__tree" :aria-label="treeLabel">
-      <header v-if="$slots['tree-header']" class="jcc-tree-table__tree-header">
+    <aside class="kit-tree-table__tree" :aria-label="treeLabel">
+      <header v-if="$slots['tree-header']" class="kit-tree-table__tree-header">
         <slot name="tree-header" />
       </header>
-      <div class="jcc-tree-table__tree-body"><slot name="tree" /></div>
+      <div class="kit-tree-table__tree-body"><slot name="tree" /></div>
     </aside>
     <div
-      class="jcc-tree-table__resizer"
+      class="kit-tree-table__resizer"
       role="separator"
       :aria-label="separatorLabel"
       aria-orientation="vertical"
@@ -125,8 +125,8 @@ onBeforeUnmount(() => {
     >
       <span aria-hidden="true">↔</span>
     </div>
-    <section class="jcc-tree-table__content">
-      <header v-if="$slots['content-header']" class="jcc-tree-table__content-header">
+    <section class="kit-tree-table__content">
+      <header v-if="$slots['content-header']" class="kit-tree-table__content-header">
         <slot name="content-header" />
       </header>
       <slot name="toolbar" />

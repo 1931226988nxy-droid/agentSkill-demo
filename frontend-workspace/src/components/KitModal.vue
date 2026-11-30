@@ -39,10 +39,10 @@ watch(
 
 const wrapClassName = computed(() =>
   [
-    'jcc-modal-wrap',
+    'kit-modal-wrap',
     attrs.wrapClassName,
-    props.fullscreen && 'jcc-modal-fullscreen',
-    !props.draggable && 'jcc-modal-static',
+    props.fullscreen && 'kit-modal-fullscreen',
+    !props.draggable && 'kit-modal-static',
   ]
     .filter(Boolean)
     .join(' '),
@@ -52,7 +52,7 @@ function renderModal({ originVNode }) {
   return h(
     'div',
     {
-      class: 'jcc-modal-position',
+      class: 'kit-modal-position',
       style: { transform: `translate(${offset.x}px, ${offset.y}px)` },
       ref: (element) => {
         modalElement = element;
@@ -126,12 +126,12 @@ onBeforeUnmount(stopDrag);
     "
   >
     <template #title>
-      <div class="jcc-modal-title" @pointerdown="startDrag">
-        <span class="jcc-modal-title-text">
+      <div class="kit-modal-title" @pointerdown="startDrag">
+        <span class="kit-modal-title-text">
           <slot name="title">{{ title }}</slot>
         </span>
         <Button
-          class="jcc-modal-fullscreen-button"
+          class="kit-modal-fullscreen-button"
           type="text"
           :aria-label="fullscreen ? '退出全屏' : '全屏'"
           :title="fullscreen ? '退出全屏' : '全屏'"

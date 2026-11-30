@@ -1,12 +1,12 @@
 # 多项目开发与交付约定
 
-本仓库只维护一份公共源码：`frontend-workspace` 是 `@jcc/shared` 的包根目录。其他本机 Vite 前端项目按根目录 `使用说明.md` 建立链接后，开发时可直接读取源码更新。
+本仓库只维护一份公共源码：`frontend-workspace` 是 `frontend-kit` 的包根目录。其他本机 Vite 前端项目按根目录 `使用说明.md` 建立链接后，开发时可直接读取源码更新。
 
 ## 新项目接入
 
-1. 新项目使用 Vue 3、Ant Design Vue 4 和 Vite；按 `使用说明.md` 链接 `@jcc/shared` 并配置 `jccLiveViteConfig()`。
+1. 新项目使用 Vue 3、Ant Design Vue 4 和 Vite；按 `使用说明.md` 链接 `frontend-kit` 并配置 `kitLiveViteConfig()`。
 2. 将 `docs/project-AGENTS.template.md` 的约定加入新项目自己的 `AGENTS.md`，填写 Java 后端适配、权限、路由和主题差异。
-3. 在应用入口导入 `@jcc/shared/style.css`；按 `docs/API.md` 选用分类导出。
+3. 在应用入口导入 `frontend-kit/style.css`；按 `docs/API.md` 选用分类导出。
 4. 需要在新开发机使用 Codex skill 时，在公共库的 `frontend-workspace` 目录执行 `npm run install:skill`。
 
 目录链接只让能访问同一份源码的开发项目自动刷新。其他电脑需同步本仓库；已部署的应用需要重新构建和部署。公共源码更新时，应说明影响的 API 与使用项目。
@@ -20,7 +20,7 @@
 
 ## 版本与跨电脑交付
 
-`@jcc/shared` 当前是 `private: true` 的源码包，包版本为 `0.1.0`；`private` 用于防止误发布。开发通过 Git 同步与本机链接读取源码，变更写入根目录 [CHANGELOG](../../CHANGELOG.md) 的 Unreleased。
+`frontend-kit` 当前是 `private: true` 的源码包，包版本为 `0.2.0`；`private` 用于防止误发布。开发通过 Git 同步与本机链接读取源码，变更写入根目录 [CHANGELOG](../../CHANGELOG.md) 的 Unreleased。
 
 以下任一条件出现时，在下一次交付前启用固定版本管理：第二个需要独立上线的项目接入；首次修改不兼容的公共 API；跨开发机或 CI 需要复现同一份公共库。
 

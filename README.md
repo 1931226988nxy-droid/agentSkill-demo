@@ -1,4 +1,4 @@
-# @jcc/shared
+# 前端公共库（frontend-kit）
 
 Vue 3 + Ant Design Vue 的公共前端源码库，包含组件、hooks、请求封装、工具、验证规则、主题和共享 SVG。Java 接口与业务配置由使用项目维护。
 
@@ -20,10 +20,10 @@ npm run dev
 每位成员可将仓库克隆到自己选择的目录，按[使用说明](使用说明.md)在公共库目录注册源码，再在各业务项目按包名建立本机链接。Vue、Ant Design Vue 和图标库由应用提供；从分类入口导入能力：
 
 ```js
-import { JccProvider, JccTree, openModal } from "@jcc/shared/components";
-import { useTableQuery } from "@jcc/shared/hooks";
-import { createHttpClient } from "@jcc/shared/api";
-import "@jcc/shared/style.css";
+import { KitProvider, KitTree, openModal } from "frontend-kit/components";
+import { useTableQuery } from "frontend-kit/hooks";
+import { createHttpClient } from "frontend-kit/api";
+import "frontend-kit/style.css";
 ```
 
 开发时修改共享源码会触发已链接的 Vite 项目刷新。正式交付固定源码提交；已部署的应用需要重新构建部署。各公开入口附带类型声明，JS 项目也可获得参数与回调提示。

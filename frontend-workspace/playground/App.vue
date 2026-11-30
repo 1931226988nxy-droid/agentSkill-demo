@@ -3,20 +3,20 @@ import { computed, h, ref } from 'vue';
 import { Button, FormItem, Input, InputSearch, Select, Space, Tag } from 'ant-design-vue';
 import { AppstoreOutlined, FileOutlined, FolderOutlined } from '@ant-design/icons-vue';
 import {
-  JccAppShell,
-  JccDownload,
-  JccFormModal,
-  JccPagePanel,
-  JccProvider,
-  JccQueryBar,
-  JccTable,
-  JccTree,
-  JccTreeSelect,
-  JccTreeTableLayout,
-  JccUpload,
+  KitAppShell,
+  KitDownload,
+  KitFormModal,
+  KitPagePanel,
+  KitProvider,
+  KitQueryBar,
+  KitTable,
+  KitTree,
+  KitTreeSelect,
+  KitTreeTableLayout,
+  KitUpload,
   openModal,
-} from '@jcc/shared/components';
-import { addIconUrl, documentImageUrl } from '@jcc/shared/assets';
+} from 'frontend-kit/components';
+import { addIconUrl, documentImageUrl } from 'frontend-kit/assets';
 import ExampleEditor from './ExampleEditor.vue';
 
 const activeKey = ref('overview');
@@ -94,21 +94,21 @@ async function upload(file) {
 }
 async function download() {
   return {
-    blob: new Blob(['JCC shared preview'], { type: 'text/plain' }),
+    blob: new Blob(['frontend-kit preview'], { type: 'text/plain' }),
     filename: 'shared-preview.txt',
   };
 }
 </script>
 
 <template>
-  <JccProvider :theme="themeTokens" class="preview-root" :class="`preview-theme-${theme}`">
-    <JccAppShell
+  <KitProvider :theme="themeTokens" class="preview-root" :class="`preview-theme-${theme}`">
+    <KitAppShell
       v-model:active-key="activeKey"
       v-model:collapsed="collapsed"
       :items="navigation"
-      brand="公共组件预览"
-      short-name="JCC SHARED"
-      brand-mark="J"
+      brand="前端公共库"
+      short-name="FRONTEND KIT"
+      brand-mark="K"
       user-name="预览用户"
       department="共享前端组件"
     >
@@ -123,7 +123,7 @@ async function download() {
           class="preview-theme-select"
         />
       </template>
-      <JccPagePanel title="公共组件预览">
+      <KitPagePanel title="公共组件预览">
         <template #extra><Tag color="blue">本地示例数据</Tag></template>
         <div class="preview-intro">
           <p>直接引用公共库源码，检查组件组合、主题与交互。</p>
@@ -136,23 +136,23 @@ async function download() {
           </Space>
           <p role="status">{{ saved ? `已保存：${saved}` : '等待操作' }}</p>
         </div>
-        <JccTreeTableLayout v-if="activeKey === 'overview'" :mobile-open="mobileOpen">
+        <KitTreeTableLayout v-if="activeKey === 'overview'" :mobile-open="mobileOpen">
           <template #tree-header><h2>资源分类</h2></template>
           <template #tree>
-            <JccTree v-model:selected-keys="selectedKeys" :tree-data="categories" />
+            <KitTree v-model:selected-keys="selectedKeys" :tree-data="categories" />
           </template>
           <template #content-header><h2>共享资源</h2></template>
           <template #toolbar>
-            <JccQueryBar @search="search" @reset="reset">
+            <KitQueryBar @search="search" @reset="reset">
               <InputSearch
                 v-model:value="keyword"
                 aria-label="资源名称"
                 placeholder="输入资源名称"
                 @search="search"
               />
-            </JccQueryBar>
+            </KitQueryBar>
           </template>
-          <JccTable
+          <KitTable
             v-model:page="page"
             :columns="columns"
             :data-source="rows"
@@ -160,12 +160,12 @@ async function download() {
             :page-size="10"
             :scroll="{ x: 620 }"
           />
-        </JccTreeTableLayout>
+        </KitTreeTableLayout>
         <div v-else-if="activeKey === 'dialogs'" class="preview-section">
           <h2>弹窗与表单</h2>
           <p>标题支持鼠标拖拽，右上角可切换全屏。表单校验通过后执行 submit 回调。</p>
           <label for="category-select">下拉树选择</label>
-          <JccTreeSelect
+          <KitTreeSelect
             id="category-select"
             :tree-data="categories"
             placeholder="选择分类"
@@ -175,16 +175,16 @@ async function download() {
         <div v-else class="preview-section">
           <h2>上传、下载与共享素材</h2>
           <p>上传仅演示本地适配器；刷新后清空。下载生成浏览器本地文本文件。</p>
-          <JccUpload v-model:file-list="files" :upload="upload" accept=".txt,.pdf,.png" />
-          <JccDownload :file="{ id: 'preview', name: 'shared-preview.txt' }" :request="download" />
+          <KitUpload v-model:file-list="files" :upload="upload" accept=".txt,.pdf,.png" />
+          <KitDownload :file="{ id: 'preview', name: 'shared-preview.txt' }" :request="download" />
           <Space>
             <img :src="documentImageUrl" alt="文档图标" width="32" />
             <img :src="addIconUrl" alt="新增图标" width="32" />
           </Space>
         </div>
-      </JccPagePanel>
-    </JccAppShell>
-    <JccFormModal
+      </KitPagePanel>
+    </KitAppShell>
+    <KitFormModal
       v-model:open="formOpen"
       title="新增资源"
       :initial-values="{ name: '' }"
@@ -201,6 +201,6 @@ async function download() {
           <Input v-model:value="model.name" aria-label="表单名称" />
         </FormItem>
       </template>
-    </JccFormModal>
-  </JccProvider>
+    </KitFormModal>
+  </KitProvider>
 </template>

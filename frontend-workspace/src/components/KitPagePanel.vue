@@ -4,7 +4,7 @@ defineProps({ title: { type: String, default: '' } });
 <template>
   <section class="fs-workspace" :aria-label="title">
     <slot name="breadcrumb" />
-    <header v-if="title || $slots.header" class="jcc-panel-header">
+    <header v-if="title || $slots.header" class="kit-panel-header">
       <slot name="header">
         <h1 class="fs-section-title">{{ title }}</h1>
       </slot>

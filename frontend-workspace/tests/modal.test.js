@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick, onMounted } from 'vue';
-import { JccModal, JccProvider, openModal, useModal } from '@jcc/shared/components';
+import { KitModal, KitProvider, openModal, useModal } from 'frontend-kit/components';
 
 let wrapper;
 afterEach(() => {
@@ -23,13 +23,13 @@ describe('编程式弹窗', () => {
         return () => null;
       },
     });
-    wrapper = mount(JccProvider, { attachTo: document.body, slots: { default: () => h(Caller) } });
+    wrapper = mount(KitProvider, { attachTo: document.body, slots: { default: () => h(Caller) } });
     await flushPromises();
     expect(document.querySelector('.ant-modal .welcome')?.textContent).toBe('欢迎');
   });
 
   it('首帧前关闭不会留下隐藏的弹窗，重复关闭仅通知一次', async () => {
-    wrapper = mount(JccProvider, { attachTo: document.body });
+    wrapper = mount(KitProvider, { attachTo: document.body });
     const afterClose = vi.fn();
     const Content = defineComponent(() => () => h('div', '内容'));
     const handle = openModal({ component: Content, modalProps: { afterClose } });
@@ -38,7 +38,7 @@ describe('编程式弹窗', () => {
     openModal({ component: Content });
     await flushPromises();
     expect(afterClose).toHaveBeenCalledTimes(1);
-    const modals = wrapper.findAllComponents(JccModal);
+    const modals = wrapper.findAllComponents(KitModal);
     expect(modals).toHaveLength(1);
     expect(modals[0].props('open')).toBe(true);
   });
@@ -79,7 +79,7 @@ describe('编程式弹窗', () => {
           );
       },
     });
-    wrapper = mount(JccProvider, { attachTo: document.body, slots: { default: () => h(Caller) } });
+    wrapper = mount(KitProvider, { attachTo: document.body, slots: { default: () => h(Caller) } });
     wrapper.find('.launch-modal').trigger('click');
     await flushPromises();
     expect(document.querySelector('.ant-modal-title').textContent).toContain('编辑用户');
@@ -88,21 +88,21 @@ describe('编程式弹窗', () => {
     document.querySelector('.save-user').click();
     await nextTick();
     expect(saved).toHaveBeenCalledWith('小王');
-    expect(wrapper.findComponent(JccModal).props('open')).toBe(false);
+    expect(wrapper.findComponent(KitModal).props('open')).toBe(false);
   });
 
   it('标题可拖拽，切换全屏时复位，并回调状态', async () => {
     const changed = vi.fn();
-    wrapper = mount(JccProvider, { attachTo: document.body });
+    wrapper = mount(KitProvider, { attachTo: document.body });
     openModal({
       component: defineComponent({ setup: () => () => h('div', '内容') }),
       modalProps: { title: '可拖拽' },
       onFullscreenChange: changed,
     });
     await flushPromises();
-    const position = document.querySelector('.jcc-modal-position');
+    const position = document.querySelector('.kit-modal-position');
     position.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 400 });
-    document.querySelector('.jcc-modal-title').dispatchEvent(
+    document.querySelector('.kit-modal-title').dispatchEvent(
       new MouseEvent('pointerdown', {
         bubbles: true,
         button: 0,
@@ -115,7 +115,7 @@ describe('编程式弹窗', () => {
     expect(position.style.transform).toContain('translate(40px, 30px)');
     window.dispatchEvent(new MouseEvent('pointerup'));
     position.getBoundingClientRect = () => ({ left: 140, right: 540, top: 100, bottom: 1300 });
-    document.querySelector('.jcc-modal-title').dispatchEvent(
+    document.querySelector('.kit-modal-title').dispatchEvent(
       new MouseEvent('pointerdown', {
         bubbles: true,
         button: 0,
@@ -127,14 +127,14 @@ describe('编程式弹窗', () => {
     await nextTick();
     expect(position.style.transform).toContain('translate(40px, 30px)');
     window.dispatchEvent(new MouseEvent('pointerup'));
-    document.querySelector('.jcc-modal-fullscreen-button').click();
+    document.querySelector('.kit-modal-fullscreen-button').click();
     await nextTick();
     expect(changed).toHaveBeenCalledWith(true, expect.any(Object));
-    expect(document.querySelector('.jcc-modal-fullscreen')).toBeTruthy();
+    expect(document.querySelector('.kit-modal-fullscreen')).toBeTruthy();
     expect(position.style.transform).toContain('translate(0px, 0px)');
   });
 
   it('没有 Provider 时给出明确错误', () => {
-    expect(() => openModal({ component: 'div' })).toThrow('JccProvider');
+    expect(() => openModal({ component: 'div' })).toThrow('KitProvider');
   });
 });

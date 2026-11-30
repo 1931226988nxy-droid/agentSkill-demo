@@ -23,7 +23,7 @@ function change(current, size) {
 }
 </script>
 <template>
-  <div class="jcc-pagination">
+  <div class="kit-pagination">
     <Pagination
       v-bind="{ ...paginationDefaults, ...$attrs }"
       :current="page"

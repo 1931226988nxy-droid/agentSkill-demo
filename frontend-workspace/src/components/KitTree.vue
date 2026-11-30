@@ -29,14 +29,14 @@ function select(keys, info) {
 }
 </script>
 <template>
-  <div class="jcc-tree">
+  <div class="kit-tree">
     <InputSearch
       v-if="searchable"
       v-model:value="keyword"
       :placeholder="searchPlaceholder"
       :aria-label="searchPlaceholder"
       allow-clear
-      class="jcc-tree-search"
+      class="kit-tree-search"
       @change="emit('search', keyword)"
     />
     <Tree

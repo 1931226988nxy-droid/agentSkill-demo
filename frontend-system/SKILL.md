@@ -1,16 +1,16 @@
 ---
 name: frontend-system
-description: "在 Vue 3 + Ant Design Vue + JavaScript 项目使用或维护 @jcc/shared 公共库；提供组件、样式、请求、方法、验证规则和素材，并支持指令‘同步公共组件库 skill’更新导出清单。"
+description: "在 Vue 3 + Ant Design Vue + JavaScript 项目使用或维护 frontend-kit 公共库；提供组件、样式、请求、方法、验证规则和素材，并支持指令‘同步公共组件库 skill’更新导出清单。"
 ---
 
-# 使用共享前端工程
+# 使用前端公共库（frontend-kit）
 
 先读取 [项目配置](references/project-profile.md) 与 [共享包接入](references/shared-packages.md)，确认真实依赖、包版本、API 适配器和已有业务封装。先从当前项目依赖或本 skill 的实际目录定位 `frontend-workspace`，再按需读取其 `docs/API.md`、源码和 [公共库导出清单](references/library-catalog.md)。不要依赖全局 skill 安装入口的相对路径定位共享包。
 
 ## 依赖与代码归属
 
 - 技术栈固定为 Vue 3 + Ant Design Vue 4.x + JavaScript，单文件组件使用 `<script setup>`。已有项目不擅自迁移。
-- 新项目将 `@jcc/shared` 链接到同一份源码，从其分类子路径引用组件、hooks、API、方法、验证规则和素材；入口导入 `@jcc/shared/style.css`。
+- 新项目将 `frontend-kit` 链接到同一份源码，从其分类子路径引用组件、hooks、API、方法、验证规则和素材；入口导入 `frontend-kit/style.css`。
 - 包根目录是 `frontend-workspace`，接入说明在其上一级目录的 `使用说明.md`。本机前端项目可按说明使用 `npm link` 和 Vite 源码访问配置；不要把共享组件复制到各应用再分别修改。
 - 用户明确要求与项目局部配置优先；遵守仓库指令。共享包缺失时确认真实安装位置，不编造组件或假定已发布 npm。
 - 业务字段、权限、路由、后端地址和响应格式转换属于应用；通用交互、样式和无业务方法属于公共包。

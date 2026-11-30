@@ -9,7 +9,7 @@ describe('skill 清单读取实际模块导出', () => {
     '识别循环重导出、export *、别名和同一声明的多个变量，排除未导出实现',
     { timeout: 15000 },
     () => {
-      const directory = mkdtempSync(join(tmpdir(), 'jcc-export-regression-'));
+      const directory = mkdtempSync(join(tmpdir(), 'kit-export-regression-'));
       const files = {
         'entry.js':
           "export * from './barrel.js'; export { value as renamed } from './values.js'; export * as namespace from './values.js';",

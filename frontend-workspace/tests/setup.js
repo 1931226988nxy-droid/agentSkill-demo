@@ -22,5 +22,5 @@ globalThis.ResizeObserver = class {
 const computedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element) => computedStyle(element);
 HTMLElement.prototype.scrollIntoView = function () {};
-URL.createObjectURL = vi.fn(() => 'blob:jcc-test');
+URL.createObjectURL = vi.fn(() => 'blob:kit-test');
 URL.revokeObjectURL = vi.fn();

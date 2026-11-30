@@ -1,6 +1,6 @@
 # 项目开发约定
 
-本项目使用 Vue 3、Ant Design Vue 4、Vite 和 `@jcc/shared`。在本项目根目录通过 `node_modules/@jcc/shared/docs/API.md` 读取当前接入版本的文档，按分类子路径导入能力，并在入口导入 `@jcc/shared/style.css`。新增可复用能力回到公共库实现，修改 API 文档和测试后输入“同步公共组件库 skill”。
+本项目使用 Vue 3、Ant Design Vue 4、Vite 和 `frontend-kit`。在本项目根目录通过 `node_modules/frontend-kit/docs/API.md` 读取当前接入版本的文档，按分类子路径导入能力，并在入口导入 `frontend-kit/style.css`。新增可复用能力回到公共库实现，修改 API 文档和测试后输入“同步公共组件库 skill”。
 
 ## 本项目需填写
 

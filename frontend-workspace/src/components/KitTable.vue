@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Alert, Button, Empty, Table } from 'ant-design-vue';
-import JccPagination, { paginationDefaults } from './JccPagination.vue';
+import KitPagination, { paginationDefaults } from './KitPagination.vue';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   columns: { type: Array, default: () => [] },
@@ -54,13 +54,13 @@ function tableChange(pager, filters, sorter, extra) {
 defineExpose({ tableRef });
 </script>
 <template>
-  <div class="jcc-table">
+  <div class="kit-table">
     <Alert
       v-if="error"
       type="error"
       show-icon
       :message="error.message || String(error)"
-      class="jcc-table-error"
+      class="kit-table-error"
     >
       <template #action><Button size="small" @click="emit('retry')">重试</Button></template>
     </Alert>
@@ -79,7 +79,7 @@ defineExpose({ tableRef });
       </template>
       <template v-if="!$slots.emptyText" #emptyText><Empty :description="emptyText" /></template>
     </Table>
-    <JccPagination
+    <KitPagination
       v-if="pagination && (!clientPagination || !dataSource.length)"
       v-bind="paginationOptions"
       :page="page"

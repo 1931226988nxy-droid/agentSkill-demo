@@ -1,21 +1,21 @@
 import { defineComponent } from 'vue';
 import {
   openModal,
-  JccTree,
-  JccTable,
-  JccUpload,
-  type JccTableProps,
-  type JccFormModalProps,
+  KitTree,
+  KitTable,
+  KitUpload,
+  type KitTableProps,
+  type KitFormModalProps,
   useModal,
-} from '@jcc/shared/components';
-import { useTableQuery, useAsyncTask } from '@jcc/shared/hooks';
-import { createHttpClient } from '@jcc/shared/api';
-import { debounce, formatBytes } from '@jcc/shared/utils';
-import { isEmail } from '@jcc/shared/validators';
-import { createAntTheme } from '@jcc/shared/theme';
-import { documentImageUrl } from '@jcc/shared/assets';
-import { jccLiveViteConfig } from '@jcc/shared/vite';
-import { JccModal } from '@jcc/shared';
+} from 'frontend-kit/components';
+import { useTableQuery, useAsyncTask } from 'frontend-kit/hooks';
+import { createHttpClient } from 'frontend-kit/api';
+import { debounce, formatBytes } from 'frontend-kit/utils';
+import { isEmail } from 'frontend-kit/validators';
+import { createAntTheme } from 'frontend-kit/theme';
+import { documentImageUrl } from 'frontend-kit/assets';
+import { kitLiveViteConfig } from 'frontend-kit/vite';
+import { KitModal } from 'frontend-kit';
 
 const Editor = defineComponent({
   props: { name: { type: String, required: true } },
@@ -59,32 +59,32 @@ openModal({ component: Editor, props: { name: '' }, on: { saved: (id: string) =>
 openModal({ component: Editor, props: { name: '' }, on: { unknownEvent: () => {} } });
 // 验证公共库实际导出的 Vue 组件也保留 props 与事件参数。
 openModal({
-  component: JccUpload,
+  component: KitUpload,
   props: { upload: async (file) => ({ name: file.name }) },
   on: { success: ({ file }) => file.name.toUpperCase() },
 });
-// @ts-expect-error JccUpload 的上传适配器必填。
-openModal({ component: JccUpload });
+// @ts-expect-error KitUpload 的上传适配器必填。
+openModal({ component: KitUpload });
 // @ts-expect-error 传入空对象同样缺少 upload。
-boundModal.openModal({ component: JccUpload, props: {} });
-openModal({ component: JccTable });
+boundModal.openModal({ component: KitUpload, props: {} });
+openModal({ component: KitTable });
 boundModal.openModal({
-  component: JccTable,
+  component: KitTable,
   props: { page: 2 },
   on: { pageChange: ({ page }) => page.toFixed() },
 });
 // @ts-expect-error 公共表格页码必须是数字。
-openModal({ component: JccTable, props: { page: '2' } });
+openModal({ component: KitTable, props: { page: '2' } });
 // @ts-expect-error 公共表格页码事件的参数是 PageChange 对象。
-openModal({ component: JccTable, on: { pageChange: (page: string) => page } });
-const table: JccTableProps = {
+openModal({ component: KitTable, on: { pageChange: (page: string) => page } });
+const table: KitTableProps = {
   mode: 'server',
   total: 10,
   onPageChange: ({ page }) => page.toFixed(),
 };
 // @ts-expect-error 分页模式仅支持 server/client。
-const badTable: JccTableProps = { mode: 'auto' };
-const form: JccFormModalProps = {
+const badTable: KitTableProps = { mode: 'auto' };
+const form: KitFormModalProps = {
   submit: async (values, { signal }) => ({ values, aborted: signal.aborted }),
 };
 const query = useTableQuery({
@@ -115,9 +115,9 @@ const search = debounce((value: string) => value.toUpperCase());
 search('test');
 search.cancel();
 void [
-  JccTree,
-  JccTable,
-  JccModal,
+  KitTree,
+  KitTable,
+  KitModal,
   table,
   badTable,
   form,
@@ -126,5 +126,5 @@ void [
   isEmail('a@b.cn'),
   createAntTheme,
   documentImageUrl,
-  jccLiveViteConfig(),
+  kitLiveViteConfig(),
 ];

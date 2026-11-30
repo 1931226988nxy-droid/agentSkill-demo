@@ -2,45 +2,45 @@
 
 <!-- 由 frontend-workspace/scripts/sync-skill.mjs 生成；请修改实际源码，再运行 npm run sync:skill。 -->
 
-源码链接入口：`@jcc/shared`。在应用入口单独导入 `@jcc/shared/style.css`。组件细节以真实源码和 API 文档为准。
+源码链接入口：`frontend-kit`。在应用入口单独导入 `frontend-kit/style.css`。组件细节以真实源码和 API 文档为准。
 
 ## 公共组件与调用方法
 
-导入路径：`@jcc/shared/components`；导出源码：共享包 `src/components/index.js`。
+导入路径：`frontend-kit/components`；导出源码：共享包 `src/components/index.js`。
 
-- `JccProvider`
-- `JccTable`
-- `JccPagination`
-- `JccTree`
-- `JccTreeTableLayout`
-- `JccTreeSelect`
-- `JccUpload`
-- `JccDownload`
-- `JccFormModal`
-- `JccModal`
+- `KitProvider`
+- `KitTable`
+- `KitPagination`
+- `KitTree`
+- `KitTreeTableLayout`
+- `KitTreeSelect`
+- `KitUpload`
+- `KitDownload`
+- `KitFormModal`
+- `KitModal`
 - `openModal`
 - `useModal`
-- `JccPagePanel`
-- `JccQueryBar`
-- `JccAppShell`
+- `KitPagePanel`
+- `KitQueryBar`
+- `KitAppShell`
 
 ## 状态方法
 
-导入路径：`@jcc/shared/hooks`；导出源码：共享包 `src/hooks/index.js`。
+导入路径：`frontend-kit/hooks`；导出源码：共享包 `src/hooks/index.js`。
 
 - `useTableQuery`
 - `useAsyncTask`
 
 ## 公共 API
 
-导入路径：`@jcc/shared/api`；导出源码：共享包 `src/api.js`。
+导入路径：`frontend-kit/api`；导出源码：共享包 `src/api.js`。
 
 - `createHttpClient`
 - `HttpError`
 
 ## 公共方法
 
-导入路径：`@jcc/shared/utils`；导出源码：共享包 `src/utils.js`。
+导入路径：`frontend-kit/utils`；导出源码：共享包 `src/utils.js`。
 
 - `listToTree`
 - `normalizeTree`
@@ -58,7 +58,7 @@
 
 ## 验证规则
 
-导入路径：`@jcc/shared/validators`；导出源码：共享包 `src/validators.js`。
+导入路径：`frontend-kit/validators`；导出源码：共享包 `src/validators.js`。
 
 - `isEmail`
 - `isMobileCN`
@@ -67,13 +67,13 @@
 
 ## 主题方法
 
-导入路径：`@jcc/shared/theme`；导出源码：共享包 `src/theme/index.js`。
+导入路径：`frontend-kit/theme`；导出源码：共享包 `src/theme/index.js`。
 
 - `createAntTheme`
 
 ## 图片与图标 URL
 
-导入路径：`@jcc/shared/assets`；导出源码：共享包 `src/assets.js`。
+导入路径：`frontend-kit/assets`；导出源码：共享包 `src/assets.js`。
 
 - `documentImageUrl`
 - `addIconUrl`
@@ -82,7 +82,7 @@
 
 素材目录位于 `frontend-workspace/assets`，可直接导入：
 
-- `@jcc/shared/assets/add.svg`
-- `@jcc/shared/assets/document.svg`
+- `frontend-kit/assets/add.svg`
+- `frontend-kit/assets/document.svg`
 
 新增组件或方法后先确认其公开导出与 API 文档，再运行 `npm run sync:skill` 和 `npm run quality`。

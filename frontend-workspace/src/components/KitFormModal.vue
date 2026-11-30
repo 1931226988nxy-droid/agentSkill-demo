@@ -3,7 +3,7 @@ import { nextTick, reactive, ref, watch } from 'vue';
 import { Alert, Button, Form, Space } from 'ant-design-vue';
 import { cloneQuery } from '../utils/index.js';
 import { useAsyncTask } from '../hooks/index.js';
-import JccModal from './JccModal.vue';
+import KitModal from './KitModal.vue';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   open: Boolean,
@@ -87,7 +87,7 @@ async function save() {
 defineExpose({ formRef, model });
 </script>
 <template>
-  <JccModal
+  <KitModal
     v-bind="$attrs"
     :open="open"
     v-model:fullscreen="fullscreen"
@@ -103,7 +103,7 @@ defineExpose({ formRef, model });
     @ok="save"
     @cancel="cancel"
   >
-    <Form ref="formRef" :model="model" :rules="rules" layout="vertical" class="jcc-modal-form">
+    <Form ref="formRef" :model="model" :rules="rules" layout="vertical" class="kit-modal-form">
       <slot :model="model" />
     </Form>
     <Alert v-if="error" type="error" show-icon :message="error.message || '保存失败，请重试'" />
@@ -115,5 +115,5 @@ defineExpose({ formRef, model });
         </Space>
       </template>
     </Alert>
-  </JccModal>
+  </KitModal>
 </template>

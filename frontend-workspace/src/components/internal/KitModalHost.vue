@@ -1,6 +1,6 @@
 <script setup>
 import { h, onBeforeMount, onBeforeUnmount, shallowReactive, toHandlerKey, camelize } from 'vue';
-import JccModal from '../JccModal.vue';
+import KitModal from '../KitModal.vue';
 import { registerModalHost } from '../modalService.js';
 
 const props = defineProps({ scope: { type: Object, required: true } });
@@ -61,7 +61,7 @@ function renderContent(entry) {
 function renderEntry(entry) {
   const { modalProps = {}, modalSlots = {}, draggable = true, onOk, onCancel } = entry.options;
   return h(
-    JccModal,
+    KitModal,
     {
       ...modalProps,
       open: entry.open,

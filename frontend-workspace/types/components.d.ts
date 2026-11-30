@@ -82,16 +82,16 @@ export function openModal<C extends Component>(
 export interface ModalApi {
   openModal: typeof openModal;
 }
-/** 在后代组件的 setup 中调用，绑定最近的 JccProvider。 */
+/** 在后代组件的 setup 中调用，绑定最近的 KitProvider。 */
 export function useModal(): ModalApi;
 
-export type JccProviderProps = {
+export type KitProviderProps = {
   theme?: ConfigProviderProps['theme'];
   locale?: ConfigProviderProps['locale'];
   size?: 'small' | 'middle' | 'large';
 };
-export const JccProvider: PublicComponent<JccProviderProps>;
-export interface JccAppShellProps {
+export const KitProvider: PublicComponent<KitProviderProps>;
+export interface KitAppShellProps {
   activeKey: string;
   items?: MenuProps['items'];
   collapsed?: boolean;
@@ -104,15 +104,15 @@ export interface JccAppShellProps {
   'onUpdate:activeKey'?: (key: string) => void;
   'onUpdate:collapsed'?: (collapsed: boolean) => void;
 }
-export const JccAppShell: PublicComponent<JccAppShellProps>;
-export const JccPagePanel: PublicComponent<{ title?: string }>;
-export const JccQueryBar: PublicComponent<{
+export const KitAppShell: PublicComponent<KitAppShellProps>;
+export const KitPagePanel: PublicComponent<{ title?: string }>;
+export const KitQueryBar: PublicComponent<{
   loading?: boolean;
   showReset?: boolean;
   onSearch?: () => void;
   onReset?: () => void;
 }>;
-export type JccPaginationProps = Omit<
+export type KitPaginationProps = Omit<
   PaginationProps,
   'current' | 'pageSize' | 'total' | 'onChange'
 > & {
@@ -123,15 +123,15 @@ export type JccPaginationProps = Omit<
   'onUpdate:pageSize'?: (pageSize: number) => void;
   onChange?: (value: PageChange) => void;
 };
-export const JccPagination: PublicComponent<JccPaginationProps>;
-export type JccTableProps = Omit<TableProps, 'pagination' | 'loading' | 'rowKey'> & {
+export const KitPagination: PublicComponent<KitPaginationProps>;
+export type KitTableProps = Omit<TableProps, 'pagination' | 'loading' | 'rowKey'> & {
   rowKey?: string | ((record: any) => TreeKey);
   mode?: 'server' | 'client';
   page?: number;
   pageSize?: number;
   total?: number;
   pagination?: boolean;
-  paginationOptions?: JccPaginationProps;
+  paginationOptions?: KitPaginationProps;
   loading?: boolean;
   error?: unknown;
   emptyText?: string;
@@ -140,8 +140,8 @@ export type JccTableProps = Omit<TableProps, 'pagination' | 'loading' | 'rowKey'
   onPageChange?: (value: PageChange) => void;
   onRetry?: () => void;
 };
-export const JccTable: PublicComponent<JccTableProps>;
-export type JccTreeProps = Omit<TreeProps, 'treeData' | 'fieldNames' | 'selectedKeys'> & {
+export const KitTable: PublicComponent<KitTableProps>;
+export type KitTreeProps = Omit<TreeProps, 'treeData' | 'fieldNames' | 'selectedKeys'> & {
   treeData?: Record<string, unknown>[];
   fieldNames?: TreeFieldNames;
   selectedKeys?: TreeKey[];
@@ -150,8 +150,8 @@ export type JccTreeProps = Omit<TreeProps, 'treeData' | 'fieldNames' | 'selected
   'onUpdate:selectedKeys'?: (keys: TreeKey[]) => void;
   onSearch?: (keyword: string) => void;
 };
-export const JccTree: PublicComponent<JccTreeProps>;
-export interface JccTreeTableLayoutProps {
+export const KitTree: PublicComponent<KitTreeProps>;
+export interface KitTreeTableLayoutProps {
   treeLabel?: string;
   separatorLabel?: string;
   mobileOpen?: boolean;
@@ -161,18 +161,18 @@ export interface JccTreeTableLayoutProps {
   minContentWidth?: number;
   onResize?: (width: number) => void;
 }
-export const JccTreeTableLayout: PublicComponent<JccTreeTableLayoutProps>;
-export type JccTreeSelectProps = Omit<TreeSelectProps, 'treeData' | 'fieldNames'> & {
+export const KitTreeTableLayout: PublicComponent<KitTreeTableLayoutProps>;
+export type KitTreeSelectProps = Omit<TreeSelectProps, 'treeData' | 'fieldNames'> & {
   treeData?: Record<string, unknown>[];
   fieldNames?: TreeFieldNames;
   'onUpdate:value'?: (value: TreeSelectProps['value']) => void;
 };
-export const JccTreeSelect: PublicComponent<JccTreeSelectProps>;
+export const KitTreeSelect: PublicComponent<KitTreeSelectProps>;
 export type UploadAdapter = (
   file: File,
   context: AbortContext & { onProgress(percent: number): void },
 ) => Promise<Record<string, unknown> | void>;
-export type JccUploadProps = Omit<
+export type KitUploadProps = Omit<
   UploadProps,
   'action' | 'customRequest' | 'beforeUpload' | 'onChange'
 > & {
@@ -184,7 +184,7 @@ export type JccUploadProps = Omit<
   onSuccess?: (value: { file: File; result: Record<string, unknown> | void }) => void;
   onError?: (error: unknown, file: File) => void;
 };
-export const JccUpload: PublicComponent<JccUploadProps>;
+export const KitUpload: PublicComponent<KitUploadProps>;
 export interface DownloadFile extends Record<string, unknown> {
   id?: TreeKey;
   name?: string;
@@ -193,24 +193,24 @@ export type DownloadAdapter = (
   file: DownloadFile,
   context: AbortContext,
 ) => Promise<Blob | { blob: Blob; filename?: string }>;
-export type JccDownloadProps = Omit<ButtonProps, 'onClick' | 'loading'> & {
+export type KitDownloadProps = Omit<ButtonProps, 'onClick' | 'loading'> & {
   file: DownloadFile;
   request: DownloadAdapter;
   label?: string;
   onSuccess?: (file: DownloadFile) => void;
   onError?: (error: unknown) => void;
 };
-export const JccDownload: PublicComponent<JccDownloadProps>;
-export type JccModalProps = Omit<ModalProps, 'modalRender' | 'title'> & {
+export const KitDownload: PublicComponent<KitDownloadProps>;
+export type KitModalProps = Omit<ModalProps, 'modalRender' | 'title'> & {
   title?: string;
   draggable?: boolean;
   fullscreen?: boolean;
   'onUpdate:open'?: (open: boolean) => void;
   'onUpdate:fullscreen'?: (fullscreen: boolean) => void;
 };
-export const JccModal: PublicComponent<JccModalProps>;
-export type JccFormModalProps = Omit<
-  JccModalProps,
+export const KitModal: PublicComponent<KitModalProps>;
+export type KitFormModalProps = Omit<
+  KitModalProps,
   'onOk' | 'onCancel' | 'confirmLoading' | 'title'
 > & {
   title?: string;
@@ -221,7 +221,7 @@ export type JccFormModalProps = Omit<
   onCancel?: () => void;
   onError?: (error: unknown) => void;
 };
-export const JccFormModal: PublicComponent<
-  JccFormModalProps,
+export const KitFormModal: PublicComponent<
+  KitFormModalProps,
   { default?: (props: { model: Record<string, any> }) => VNodeChild }
 >;

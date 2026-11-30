@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { Table, Upload } from 'ant-design-vue';
-import { JccPagePanel, JccQueryBar, JccTable, JccUpload } from '@jcc/shared/components';
-import { debounce, findTreeNode } from '@jcc/shared/utils';
-import { createAntTheme } from '@jcc/shared/theme';
+import { KitPagePanel, KitQueryBar, KitTable, KitUpload } from 'frontend-kit/components';
+import { debounce, findTreeNode } from 'frontend-kit/utils';
+import { createAntTheme } from 'frontend-kit/theme';
 
 const wrappers = [];
 function render(component, options) {
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 describe('查询与反馈交互', () => {
   it('查询提交与重置独立触发，加载时禁用重置', async () => {
-    const wrapper = render(JccQueryBar, { slots: { default: '<input name="keyword" />' } });
+    const wrapper = render(KitQueryBar, { slots: { default: '<input name="keyword" />' } });
     await wrapper.find('form').trigger('submit');
     expect(wrapper.emitted('search')).toHaveLength(1);
     await wrapper.find('button[type="button"]').trigger('click');
@@ -28,7 +28,7 @@ describe('查询与反馈交互', () => {
     expect(wrapper.find('button[type="button"]').exists()).toBe(false);
   });
   it('页面标题可由插槽替换，保留操作与内容', () => {
-    const wrapper = render(JccPagePanel, {
+    const wrapper = render(KitPagePanel, {
       props: { title: '资源' },
       slots: {
         header: '<h1>自定义标题</h1>',
@@ -41,13 +41,13 @@ describe('查询与反馈交互', () => {
     expect(wrapper.text()).toContain('正文');
   });
   it('表格错误可重试，分页和原生排序事件传给调用方', async () => {
-    const wrapper = render(JccTable, { props: { error: new Error('查询失败'), pageSize: 10 } });
-    await wrapper.find('.jcc-table-error button').trigger('click');
+    const wrapper = render(KitTable, { props: { error: new Error('查询失败'), pageSize: 10 } });
+    await wrapper.find('.kit-table-error button').trigger('click');
     expect(wrapper.emitted('retry')).toHaveLength(1);
     const table = wrapper.findComponent(Table);
     table.vm.$emit('change', {}, {}, { order: 'ascend' }, {});
     expect(wrapper.emitted('change')[0][2]).toEqual({ order: 'ascend' });
-    wrapper.findComponent({ name: 'JccPagination' }).vm.$emit('change', { page: 1, pageSize: 20 });
+    wrapper.findComponent({ name: 'KitPagination' }).vm.$emit('change', { page: 1, pageSize: 20 });
     expect(wrapper.emitted('update:pageSize')).toEqual([[20]]);
     expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 20 }]]);
   });
@@ -57,7 +57,7 @@ describe('查询与反馈交互', () => {
       .fn()
       .mockResolvedValueOnce(false)
       .mockRejectedValueOnce(new Error('业务规则拒绝'));
-    const wrapper = render(JccUpload, { props: { upload, beforeUpload } });
+    const wrapper = render(KitUpload, { props: { upload, beforeUpload } });
     const file = new File(['a'], 'a.txt');
     const before = wrapper.findComponent(Upload).props('beforeUpload');
     expect(await before(file, [file])).toBe(Upload.LIST_IGNORE);

@@ -9,8 +9,8 @@ import {
   normalizeTree,
   safeFileName,
   validateFile,
-} from '@jcc/shared/utils';
-import { createHttpClient } from '@jcc/shared/api';
+} from 'frontend-kit/utils';
+import { createHttpClient } from 'frontend-kit/api';
 describe('树和文件公共方法', () => {
   it('保留主键 0，构树不修改输入，孤儿作为根', () => {
     const input = [
@@ -87,7 +87,7 @@ describe('树和文件公共方法', () => {
     expect(document.querySelector('a[download]')).toBe(null);
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1000);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:jcc-test');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:kit-test');
     vi.useRealTimers();
   });
 });

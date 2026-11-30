@@ -3,15 +3,15 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, inject, nextTick, provide } from 'vue';
 import { Form, Input, Modal } from 'ant-design-vue';
 import {
-  JccDownload,
-  JccFormModal,
-  JccModal,
-  JccProvider,
+  KitDownload,
+  KitFormModal,
+  KitModal,
+  KitProvider,
   openModal,
   useModal,
-} from '@jcc/shared/components';
-import { useAsyncTask } from '@jcc/shared/hooks';
-import { formatBytes } from '@jcc/shared/utils';
+} from 'frontend-kit/components';
+import { useAsyncTask } from 'frontend-kit/hooks';
+import { formatBytes } from 'frontend-kit/utils';
 
 const wrappers = [];
 const deferred = () => {
@@ -36,7 +36,7 @@ describe('表单会话与取消后的新任务', () => {
   it('出现放弃确认后保存，校验及提交期间不能关闭表单', async () => {
     const pending = deferred();
     const submit = vi.fn(() => pending.promise);
-    const wrapper = render(JccFormModal, {
+    const wrapper = render(KitFormModal, {
       props: { open: true, initialValues: { name: 'A' }, submit },
     });
     await flushPromises();
@@ -64,7 +64,7 @@ describe('表单会话与取消后的新任务', () => {
     const old = deferred(),
       current = deferred();
     const submit = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
-    const wrapper = render(JccFormModal, {
+    const wrapper = render(KitFormModal, {
       props: { open: true, initialValues: { name: 'A' }, submit },
       slots: {
         default: ({ model }) =>
@@ -132,7 +132,7 @@ describe('下载时切换文件', () => {
     const request = vi.fn(() => pending.promise);
     const file = { id: 1, name: 'A.txt' };
     const next = { file: { id: 2, name: 'B.txt' }, request: vi.fn() };
-    const wrapper = render(JccDownload, { props: { file, request } });
+    const wrapper = render(KitDownload, { props: { file, request } });
     if (when === '请求开始前') {
       // 父级已经安排换行，但用户点击时按钮仍显示 A。
       const update = wrapper.setProps(next);
@@ -177,7 +177,7 @@ describe('弹窗宿主隔离与状态同步', () => {
     return defineComponent({
       setup() {
         provide('modal-test-context', context);
-        return () => h(JccProvider, null, { default: () => h(Caller) });
+        return () => h(KitProvider, null, { default: () => h(Caller) });
       },
     });
   }
@@ -211,16 +211,16 @@ describe('弹窗宿主隔离与状态同步', () => {
 
   it('编程式全屏复位拖拽，每次状态变化仅通知一次', async () => {
     const changed = vi.fn();
-    render(JccProvider);
+    render(KitProvider);
     const handle = openModal({
       component: defineComponent({ setup: () => () => h('div', '内容') }),
       onFullscreenChange: changed,
     });
     await flushPromises();
-    const position = document.querySelector('.jcc-modal-position');
+    const position = document.querySelector('.kit-modal-position');
     position.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 400 });
     document
-      .querySelector('.jcc-modal-title')
+      .querySelector('.kit-modal-title')
       .dispatchEvent(
         new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 150, clientY: 150 }),
       );
@@ -234,7 +234,7 @@ describe('弹窗宿主隔离与状态同步', () => {
     expect(changed).toHaveBeenCalledExactlyOnceWith(true, handle);
     handle.setFullscreen(true);
     expect(changed).toHaveBeenCalledTimes(1);
-    document.querySelector('.jcc-modal-fullscreen-button').click();
+    document.querySelector('.kit-modal-fullscreen-button').click();
     await nextTick();
     expect(changed.mock.calls).toEqual([
       [true, handle],

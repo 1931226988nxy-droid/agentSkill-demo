@@ -42,9 +42,9 @@ test('openModal 传入 props、自定义回调，支持拖拽与全屏', async (
   await page.getByRole('button', { name: '打开弹窗', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('示例名称');
-  const position = page.locator('.jcc-modal-position');
+  const position = page.locator('.kit-modal-position');
   const before = await position.boundingBox();
-  const title = await page.locator('.jcc-modal-title-text').boundingBox();
+  const title = await page.locator('.kit-modal-title-text').boundingBox();
   await page.mouse.move(title.x + 30, title.y + title.height / 2);
   await page.mouse.down();
   await page.mouse.move(title.x + 100, title.y + title.height / 2 + 40);
@@ -55,7 +55,7 @@ test('openModal 传入 props、自定义回调，支持拖拽与全屏', async (
     expect(after.y - before.y).toBeGreaterThan(20);
   }).toPass();
   await dialog.getByRole('button', { name: '全屏', exact: true }).click();
-  await expect(page.locator('.jcc-modal-fullscreen')).toBeVisible();
+  await expect(page.locator('.kit-modal-fullscreen')).toBeVisible();
   const fullscreen = await page.locator('.ant-modal-content').boundingBox();
   expect(fullscreen.width).toBeGreaterThan(1400);
   await dialog.getByLabel('名称', { exact: true }).fill('回调成功');
@@ -67,16 +67,16 @@ test('openModal 传入 props、自定义回调，支持拖拽与全屏', async (
 test('窄屏分类可收起，内容不溢出视口', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 900 });
   await page.getByRole('button', { name: '切换分类', exact: true }).click();
-  await expect(page.locator('.jcc-tree-table__tree-body')).toBeHidden();
+  await expect(page.locator('.kit-tree-table__tree-body')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(640);
 });
 
 test('默认树表与空状态 @visual', async ({ page }) => {
-  await expect(page.locator('.jcc-tree-table')).toHaveScreenshot('tree-table.png');
+  await expect(page.locator('.kit-tree-table')).toHaveScreenshot('tree-table.png');
   await page.getByLabel('资源名称', { exact: true }).fill('不存在');
   await page.getByRole('button', { name: /查\s*询/ }).click();
   await expect(page.getByText('暂无数据，请调整筛选条件')).toBeVisible();
-  await expect(page.locator('.jcc-tree-table')).toHaveScreenshot('tree-table-empty.png');
+  await expect(page.locator('.kit-tree-table')).toHaveScreenshot('tree-table-empty.png');
 });
 
 test('收起导航与主题 @visual', async ({ page }) => {
@@ -100,6 +100,6 @@ test('弹窗普通与全屏状态 @visual', async ({ page }) => {
 test('窄屏树表 @visual', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 900 });
   await page.getByRole('button', { name: '切换分类', exact: true }).click();
-  await expect(page.locator('.jcc-tree-table__tree-body')).toBeHidden();
-  await expect(page.locator('.jcc-tree-table')).toHaveScreenshot('tree-table-mobile.png');
+  await expect(page.locator('.kit-tree-table__tree-body')).toBeHidden();
+  await expect(page.locator('.kit-tree-table')).toHaveScreenshot('tree-table-mobile.png');
 });

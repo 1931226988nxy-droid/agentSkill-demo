@@ -1,4 +1,4 @@
-# @jcc/shared/hooks 0.1.0
+# frontend-kit/hooks 0.2.0
 
 ## useTableQuery({fetcher,initialFilters={},pageSize=20})
 

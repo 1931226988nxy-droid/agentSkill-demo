@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { JccTable } from '@jcc/shared/components';
-import { createHttpClient } from '@jcc/shared/api';
-import { formatBytes } from '@jcc/shared/utils';
-import { documentImageUrl } from '@jcc/shared/assets';
-import { isEmail, isMobileCN, isPositiveInteger } from '@jcc/shared/validators';
+import { KitTable } from 'frontend-kit/components';
+import { createHttpClient } from 'frontend-kit/api';
+import { formatBytes } from 'frontend-kit/utils';
+import { documentImageUrl } from 'frontend-kit/assets';
+import { isEmail, isMobileCN, isPositiveInteger } from 'frontend-kit/validators';
 
 describe('独立公共库入口', () => {
   it('分类入口可以从同一个包导入', () => {
-    expect(JccTable).toBeTruthy();
+    expect(KitTable).toBeTruthy();
     expect(typeof createHttpClient).toBe('function');
     expect(formatBytes(1024)).toBe('1 KB');
     expect(documentImageUrl).toMatch(/^data:image\/svg\+xml,/);

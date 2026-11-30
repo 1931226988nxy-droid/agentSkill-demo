@@ -28,7 +28,7 @@ async function download() {
 }
 </script>
 <template>
-  <div class="jcc-download">
+  <div class="kit-download">
     <Button v-bind="$attrs" :loading="loading" @click="download">
       <DownloadOutlined />
       <slot>{{ label }}</slot>

@@ -6,7 +6,7 @@ const emit = defineEmits(['search', 'reset']);
 </script>
 <template>
   <div class="fs-toolbar">
-    <div class="jcc-toolbar-actions"><slot name="actions" /></div>
+    <div class="kit-toolbar-actions"><slot name="actions" /></div>
     <form class="fs-query" @submit.prevent="emit('search')">
       <slot />
       <Space>

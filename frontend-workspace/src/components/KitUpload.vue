@@ -80,7 +80,7 @@ function change(info) {
 onBeforeUnmount(() => pending.forEach((controller) => controller.abort()));
 </script>
 <template>
-  <div class="jcc-upload">
+  <div class="kit-upload">
     <Upload
       v-bind="$attrs"
       :file-list="fileList"
@@ -103,7 +103,7 @@ onBeforeUnmount(() => pending.forEach((controller) => controller.abort()));
         <slot :name="name" v-bind="scope || {}" />
       </template>
     </Upload>
-    <p class="jcc-file-hint">
+    <p class="kit-file-hint">
       单个文件不超过 {{ maxSizeMb }} MB
       <span v-if="accept">，支持 {{ accept }}</span>
     </p>

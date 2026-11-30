@@ -28,7 +28,7 @@ function change(value, label, extra) {
       placeholder: '请选择分类',
       ...$attrs,
     }"
-    class="jcc-tree-select"
+    class="kit-tree-select"
     :tree-data="nodes"
     :value="value"
     @change="change"
