@@ -1,5 +1,5 @@
 <script setup>
-import { h, onBeforeUnmount, onMounted, shallowReactive, toHandlerKey, camelize } from 'vue';
+import { h, onBeforeMount, onBeforeUnmount, shallowReactive, toHandlerKey, camelize } from 'vue';
 import JccModal from '../JccModal.vue';
 import { registerModalHost } from '../modalService.js';
 
@@ -8,9 +8,11 @@ const entries = shallowReactive([]);
 let unregister;
 let nextId = 0;
 
-function remove(entry) {
+function finishClose(entry) {
   const index = entries.indexOf(entry);
-  if (index !== -1) entries.splice(index, 1);
+  if (index === -1) return;
+  entries.splice(index, 1);
+  entry.options.modalProps?.afterClose?.();
 }
 
 function open(options) {
@@ -18,11 +20,15 @@ function open(options) {
     id: ++nextId,
     options,
     open: true,
+    mounted: false,
     fullscreen: Boolean(options.fullscreen),
   });
   const handle = {
     close() {
+      if (!entry.open) return;
       entry.open = false;
+      // 首次渲染前关闭时没有退场动画，直接完成清理。
+      if (!entry.mounted) finishClose(entry);
     },
     setFullscreen(value) {
       const next = Boolean(value);
@@ -36,7 +42,7 @@ function open(options) {
   return handle;
 }
 
-onMounted(() => {
+onBeforeMount(() => {
   unregister = registerModalHost({ open }, props.scope);
 });
 onBeforeUnmount(() => {
@@ -67,10 +73,7 @@ function renderEntry(entry) {
       'onUpdate:fullscreen': entry.handle.setFullscreen,
       onOk: (event) => (onOk || modalProps.onOk)?.(event, entry.handle),
       onCancel: (event) => (onCancel || modalProps.onCancel)?.(event, entry.handle),
-      afterClose: () => {
-        modalProps.afterClose?.();
-        remove(entry);
-      },
+      afterClose: () => finishClose(entry),
     },
     { ...modalSlots, default: () => renderContent(entry) },
   );
@@ -80,5 +83,10 @@ const EntryView = ({ entry }) => renderEntry(entry);
 </script>
 
 <template>
-  <EntryView v-for="entry in entries" :key="entry.id" :entry="entry" />
+  <EntryView
+    v-for="entry in entries"
+    :key="entry.id"
+    :entry="entry"
+    @vue:before-mount="entry.mounted = true"
+  />
 </template>

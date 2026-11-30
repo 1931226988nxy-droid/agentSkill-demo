@@ -10,18 +10,18 @@ const props = defineProps({
   label: { type: String, default: '下载文件' },
 });
 const emit = defineEmits(['success', 'error']);
-const { run, loading, error } = useAsyncTask(async ({ signal }) => {
-  const result = await props.request(props.file, { signal });
+const { run, loading, error } = useAsyncTask(async ({ signal }, file, request) => {
+  const result = await request(file, { signal });
   if (signal.aborted) throw new DOMException('下载已取消', 'AbortError');
   const blob = result instanceof Blob ? result : result?.blob;
   if (!(blob instanceof Blob)) throw new TypeError('下载适配器应返回 Blob 或 {blob,filename}');
-  downloadBlob(blob, result?.filename || props.file.name || 'download');
-  emit('success', props.file);
+  downloadBlob(blob, result?.filename || file.name || 'download');
+  emit('success', file);
 });
 async function download() {
   if (loading.value) return;
   try {
-    await run();
+    await run(props.file, props.request);
   } catch (cause) {
     if (cause.name !== 'AbortError') emit('error', cause);
   }

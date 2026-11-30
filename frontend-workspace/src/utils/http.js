@@ -42,7 +42,7 @@ export function createHttpClient({
     new Headers(headers).forEach((value, key) => merged.set(key, value));
     let data = body;
     if (Array.isArray(body) || Object.prototype.toString.call(body) === '[object Object]') {
-      merged.set('Content-Type', 'application/json');
+      if (!merged.has('Content-Type')) merged.set('Content-Type', 'application/json');
       data = JSON.stringify(body);
     }
     const response = await fetcher(url, {
@@ -53,23 +53,34 @@ export function createHttpClient({
       signal,
     });
     if (!response.ok) {
-      const text = await response.text();
+      // 鉴权回调和错误解析都可以独立读取一次响应体。
+      const notifyUnauthorized = response.status === 401 && onUnauthorized;
+      const text = await (notifyUnauthorized ? response.clone() : response).text();
       let details;
       try {
         details = JSON.parse(text);
       } catch {
         details = text;
       }
-      if (response.status === 401) await onUnauthorized?.(response);
-      throw new HttpError(
+      const error = new HttpError(
         typeof details?.message === 'string' ? details.message : `请求失败（${response.status}）`,
         response.status,
         details,
       );
+      if (notifyUnauthorized) {
+        try {
+          await notifyUnauthorized(response);
+        } catch (cause) {
+          error.cause = cause;
+        }
+      }
+      throw error;
     }
     // response 模式交由调用方读取原始响应体和响应头。
     if (responseType === 'response') return response;
     if (response.status === 204) return null;
+    if (responseType === 'json' && (method.toUpperCase() === 'HEAD' || response.status === 205))
+      return null;
     return response[responseType]();
   };
 }

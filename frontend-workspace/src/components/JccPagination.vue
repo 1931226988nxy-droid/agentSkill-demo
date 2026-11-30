@@ -1,3 +1,11 @@
+<script>
+export const paginationDefaults = {
+  size: 'small',
+  showSizeChanger: true,
+  pageSizeOptions: ['10', '20', '50', '100'],
+  showTotal: (total) => `共 ${total} 条`,
+};
+</script>
 <script setup>
 import { Pagination } from 'ant-design-vue';
 defineOptions({ inheritAttrs: false });
@@ -17,13 +25,7 @@ function change(current, size) {
 <template>
   <div class="jcc-pagination">
     <Pagination
-      v-bind="{
-        size: 'small',
-        showSizeChanger: true,
-        pageSizeOptions: ['10', '20', '50', '100'],
-        showTotal: (total) => `共 ${total} 条`,
-        ...$attrs,
-      }"
+      v-bind="{ ...paginationDefaults, ...$attrs }"
       :current="page"
       :page-size="pageSize"
       :total="total"

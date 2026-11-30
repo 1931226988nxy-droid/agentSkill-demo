@@ -17,7 +17,7 @@ npm run dev
 
 ## 在其他项目使用
 
-按 [使用说明](使用说明.md) 建立本机源码链接。Vue、Ant Design Vue 和图标库由应用提供；从分类入口导入能力：
+每位成员可将仓库克隆到自己选择的目录，按[使用说明](使用说明.md)在公共库目录注册源码，再在各业务项目按包名建立本机链接。Vue、Ant Design Vue 和图标库由应用提供；从分类入口导入能力：
 
 ```js
 import { JccProvider, JccTree, openModal } from "@jcc/shared/components";
@@ -41,6 +41,7 @@ import "@jcc/shared/style.css";
 | `npm run test:visual`             | 对照已提交的截图基线                                      |
 | `npm run test:visual:update`      | 有意修改样式后生成待审核的新基线                          |
 | `npm run sync:skill`              | 从真实导出更新 skill 清单                                 |
+| `npm run install:skill`           | 将当前仓库的 Codex skill 链接到当前用户的技能目录         |
 
 CI 在 Ubuntu 执行质量检查、预览构建及浏览器回归。覆盖率报告在 `frontend-workspace/coverage/index.html`，失败时的浏览器截图与 trace 见 CI 附件。
 

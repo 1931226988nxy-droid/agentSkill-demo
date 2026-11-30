@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, nextTick } from 'vue';
-import { JccModal, JccProvider, openModal } from '@jcc/shared/components';
+import { defineComponent, h, nextTick, onMounted } from 'vue';
+import { JccModal, JccProvider, openModal, useModal } from '@jcc/shared/components';
 
 let wrapper;
 afterEach(() => {
@@ -11,6 +11,38 @@ afterEach(() => {
 });
 
 describe('编程式弹窗', () => {
+  it('后代组件首次挂载时可以打开弹窗', async () => {
+    const Caller = defineComponent({
+      setup() {
+        const modal = useModal();
+        onMounted(() =>
+          modal.openModal({
+            component: defineComponent(() => () => h('p', { class: 'welcome' }, '欢迎')),
+          }),
+        );
+        return () => null;
+      },
+    });
+    wrapper = mount(JccProvider, { attachTo: document.body, slots: { default: () => h(Caller) } });
+    await flushPromises();
+    expect(document.querySelector('.ant-modal .welcome')?.textContent).toBe('欢迎');
+  });
+
+  it('首帧前关闭不会留下隐藏的弹窗，重复关闭仅通知一次', async () => {
+    wrapper = mount(JccProvider, { attachTo: document.body });
+    const afterClose = vi.fn();
+    const Content = defineComponent(() => () => h('div', '内容'));
+    const handle = openModal({ component: Content, modalProps: { afterClose } });
+    handle.close();
+    handle.close();
+    openModal({ component: Content });
+    await flushPromises();
+    expect(afterClose).toHaveBeenCalledTimes(1);
+    const modals = wrapper.findAllComponents(JccModal);
+    expect(modals).toHaveLength(1);
+    expect(modals[0].props('open')).toBe(true);
+  });
+
   it('在其他组件内打开，传递 props、内容事件、Modal 参数并可关闭', async () => {
     const saved = vi.fn();
     const Editor = defineComponent({

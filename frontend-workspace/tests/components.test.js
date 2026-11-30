@@ -63,17 +63,99 @@ describe('分页和表格组合', () => {
   it('前端模式分页；分页关闭时显示全部数据', async () => {
     const data = Array.from({ length: 25 }, (_, id) => ({ id }));
     const wrapper = render(JccTable, {
-      props: { dataSource: data, mode: 'client', page: 2, pageSize: 20 },
+      props: {
+        dataSource: data,
+        columns: [{ dataIndex: 'id', title: '编号' }],
+        mode: 'client',
+        page: 2,
+        pageSize: 20,
+      },
     });
-    expect(
-      wrapper
-        .findComponent(Table)
-        .props('dataSource')
-        .map((row) => row.id),
-    ).toEqual([20, 21, 22, 23, 24]);
-    expect(wrapper.findComponent(JccPagination).props('total')).toBe(25);
+    const cells = () => wrapper.findAll('tbody td').map((cell) => Number(cell.text()));
+    expect(cells()).toEqual([20, 21, 22, 23, 24]);
+    expect(wrapper.findComponent(Pagination).props('total')).toBe(25);
     await wrapper.setProps({ pagination: false });
-    expect(wrapper.findComponent(Table).props('dataSource')).toHaveLength(25);
+    expect(cells()).toEqual(data.map((row) => row.id));
+    expect(wrapper.findComponent(Pagination).exists()).toBe(false);
+  });
+  it('客户端列排序与筛选作用于所有页，分页回调只触发一次', async () => {
+    const column = {
+      key: 'id',
+      dataIndex: 'id',
+      title: '编号',
+      sorter: (a, b) => a.id - b.id,
+      filters: [{ text: '奇数', value: 'odd' }],
+      onFilter: (_, row) => row.id % 2 === 1,
+      customFilterDropdown: true,
+    };
+    const onPageChange = vi.fn();
+    const wrapper = render(JccTable, {
+      props: {
+        mode: 'client',
+        pageSize: 2,
+        dataSource: [3, 4, 1, 2].map((id) => ({ id })),
+        columns: [column],
+        paginationOptions: { onChange: onPageChange },
+        'onUpdate:page': (page) => wrapper.setProps({ page }),
+        'onUpdate:pageSize': (pageSize) => wrapper.setProps({ pageSize }),
+      },
+      slots: {
+        customFilterDropdown: ({ setSelectedKeys, confirm }) =>
+          h(
+            'button',
+            {
+              class: 'select-odd',
+              onClick: () => {
+                setSelectedKeys(['odd']);
+                confirm();
+              },
+            },
+            '奇数',
+          ),
+      },
+    });
+    const cells = () => wrapper.findAll('tbody td').map((cell) => Number(cell.text()));
+    await wrapper.get('th.ant-table-column-has-sorters').trigger('click');
+    expect(cells()).toEqual([1, 2]);
+    await wrapper.get('.ant-pagination-next button').trigger('click');
+    expect(cells()).toEqual([3, 4]);
+    expect(wrapper.emitted('change')).toHaveLength(1);
+    await wrapper.get('.ant-table-filter-trigger').trigger('click');
+    await flushPromises();
+    document.querySelector('.select-odd').click();
+    await flushPromises();
+    expect(cells()).toEqual([1, 3]);
+    expect(wrapper.findComponent(Pagination).props('total')).toBe(2);
+    expect(wrapper.emitted('change').at(-1)[3].action).toBe('filter');
+    expect(wrapper.emitted('page-change')).toEqual([
+      [{ page: 2, pageSize: 2 }],
+      [{ page: 1, pageSize: 2 }],
+    ]);
+    expect(onPageChange.mock.calls).toEqual(wrapper.emitted('page-change'));
+  });
+  it('客户端受控筛选使用匹配总数；修改页容量回到第一页', async () => {
+    const column = {
+      dataIndex: 'id',
+      filters: [{ text: '小于 4', value: 4 }],
+      filteredValue: [4],
+      onFilter: (value, row) => row.id < value,
+    };
+    const wrapper = render(JccTable, {
+      props: {
+        mode: 'client',
+        page: 2,
+        pageSize: 1,
+        columns: [column],
+        dataSource: [5, 4, 3, 2, 1].map((id) => ({ id })),
+      },
+    });
+    const pager = wrapper.findComponent(Pagination);
+    expect(pager.props('total')).toBe(3);
+    expect(wrapper.get('tbody td').text()).toBe('2');
+    pager.vm.$emit('change', 2, 2);
+    await nextTick();
+    expect(wrapper.emitted('update:pageSize')).toEqual([[2]]);
+    expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 2 }]]);
   });
 });
 describe('树组件统一字段与受控值', () => {

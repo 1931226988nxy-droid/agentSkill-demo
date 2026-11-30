@@ -17,18 +17,18 @@ theme 对象：与默认 token/components 合并。locale 默认中文，size �
 
 ## JccTable
 
-| 属性              | 默认                     | 说明                                     |
-| ----------------- | ------------------------ | ---------------------------------------- |
-| dataSource        | []                       | server 时已分页数据；client 时完整数组   |
-| columns           | []                       | 原生 Ant columns                         |
-| rowKey            | id                       | 稳定主键字符串或函数                     |
-| mode              | server                   | server 不二次 slice；client 在内部分页   |
-| page / pageSize   | 1 / 20                   | 可 v-model；服务端推荐由 hook 控制       |
-| total             | 0                        | server 必须传真实总数；client 取数组长度 |
-| pagination        | true                     | false 关闭分页，client 也不切片          |
-| paginationOptions | {}                       | 传给内部 JccPagination 的额外选项        |
-| loading / error   | false / null             | 加载与错误重试                           |
-| emptyText         | 暂无数据，请调整筛选条件 | 可用 emptyText 插槽覆盖                  |
+| 属性              | 默认                     | 说明                                           |
+| ----------------- | ------------------------ | ---------------------------------------------- |
+| dataSource        | []                       | server 时已分页数据；client 时完整数组         |
+| columns           | []                       | 原生 Ant columns                               |
+| rowKey            | id                       | 稳定主键字符串或函数                           |
+| mode              | server                   | server 展示传入页；client 先筛选、排序，再分页 |
+| page / pageSize   | 1 / 20                   | 可 v-model；服务端推荐由 hook 控制             |
+| total             | 0                        | server 传服务端总数；client 使用筛选后的条数   |
+| pagination        | true                     | false 关闭分页，client 也不切片                |
+| paginationOptions | {}                       | 分页器选项，例如页容量列表与快速跳页           |
+| loading / error   | false / null             | 加载与错误重试                                 |
+| emptyText         | 暂无数据，请调整筛选条件 | 可用 emptyText 插槽覆盖                        |
 
 事件：update:page、update:pageSize、page-change({page,pageSize})、retry、change（Ant 表格过滤/排序原始参数）。
 默认 small/bordered，可传 scroll、rowSelection、customRow 等 Ant 属性；bodyCell、headerCell、summary 等插槽透传。
@@ -50,7 +50,7 @@ theme 对象：与默认 token/components 合并。locale 默认中文，size �
 </JccTable>
 ```
 
-客户端数据减少导致当前页失效时，应用应调整页码；服务端 useTableQuery 会在 refresh 中修正超范围页码。
+客户端分页时，列筛选和修改页容量会回到第一页。外部替换数据导致当前页超出范围时，应用应同步调整受控页码。服务端 useTableQuery 会在 refresh 中修正超范围页码。
 
 ## JccPagination
 
@@ -111,7 +111,7 @@ Upload 原生非冲突 attrs/具名插槽仍可用，例如 multiple、listType�
 
 file（至少包含业务 id/name）、request(file,{signal})、label='下载文件'；Button 属性和默认插槽可扩展。
 适配器返回 Blob 或 {blob,filename}，不把 JSON 错误交给下载组件。
-事件 success(file)、error(error)。同一实例请求期间防重复点击，失败可重试；卸载取消，Blob URL 自动释放。
+事件 success(file)、error(error)。请求、默认文件名与成功事件均使用点击时选定的文件，即使等待期间组件已切换到其他文件。同一实例请求期间防重复点击，失败可重试；卸载取消，Blob URL 自动释放。
 
 ```js
 async function download(file, { signal }) {
@@ -131,7 +131,7 @@ async function download(file, { signal }) {
 v-model:open、title、initialValues（普通 JSON 数据）、rules（Ant Form rules）、submit(values,{signal})、width。
 打开时克隆初始数据；默认插槽拿到 {model}，里面放原生 Form.Item；由组件维护 Form。
 内部使用 JccModal，标题可拖拽，标题区按钮可切换全屏；每次重新打开默认退出全屏。
-校验通过后等待 submit Promise；成功 emit saved(result,values) 并关闭；失败保留内容显示错误，取消脏表单需确认。
+校验通过后等待 submit Promise；成功 emit saved(result,values) 并关闭；失败保留内容显示错误，取消脏表单需确认。提交期间会收起放弃确认，并阻止用户通过“放弃修改”关闭表单。
 submit 必须返回真实接口 Promise，不要写成只 emit 一个异步事件而无法等待。
 外部关闭会取消当前提交；重新打开建立新会话。旧请求即使忽略取消信号，也不会关闭新表单或回传旧的 saved/error。后端是否停止处理仍取决于适配器及服务端。
 事件 saved、cancel、error、update:open；非冲突 Modal attrs 可传递；open、onOk、onCancel、confirmLoading 等由本组件管理。
@@ -140,7 +140,7 @@ submit 必须返回真实接口 Promise，不要写成只 emit 一个异步事�
 
 `JccModal` 是通用受控弹窗，支持 `v-model:open`、`v-model:fullscreen`、`title` 和 `draggable`（默认 true）。其余 Ant Modal 属性和事件可透传；`modalRender` 由拖拽功能占用。默认插槽为内容，`title`、`footer` 为具名插槽。鼠标按住标题拖拽，位置限制在视口内；全屏按钮可切换全屏，切换时重置拖拽位移。事件 `ok`、`cancel`、`update:open`、`update:fullscreen`。
 
-单个已挂载的 `JccProvider` 下，可从点击事件中调用全局 `openModal(options)`。多个 Provider 或多个 Vue 应用共用本库时，在 Provider 后代组件的 `setup` 中调用 `const { openModal } = useModal()`，再在点击事件/异步方法中使用这个入口；它固定绑定最近的 Provider，继承该宿主的注入、Ant 主题和语言。宿主卸载后，绑定入口会报错，不回退到其他应用。没有可用调用上下文且存在多个宿主时，全局入口明确报错。
+单个已挂载的 `JccProvider` 下，可从点击事件中调用全局 `openModal(options)`。多个 Provider 或多个 Vue 应用共用本库时，在 Provider 后代组件的 `setup` 中调用 `const { openModal } = useModal()`。该入口可在后代首次 `onMounted`、点击事件或异步方法中打开弹窗，继承最近宿主的注入、Ant 主题和语言。宿主卸载后，绑定入口会报错，不回退到其他应用。没有可用调用上下文且存在多个宿主时，全局入口明确报错。
 
 ```js
 import { useModal } from '@jcc/shared/components';

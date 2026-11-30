@@ -125,19 +125,67 @@ describe('可注入请求客户端', () => {
     expect(fetch.mock.calls[0][1].headers.has('Content-Type')).toBe(false);
   });
   it('结构化错误和 401 回调保留，204 返回 null', async () => {
-    const onUnauthorized = vi.fn();
+    const onUnauthorized = vi.fn(async (response) => {
+      expect(response.bodyUsed).toBe(false);
+      expect(await response.json()).toEqual({ message: '登录已失效' });
+    });
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(new Response('{"message":"登录已失效"}', { status: 401 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const client = createHttpClient({ fetch, onUnauthorized });
-    await expect(client('/plans')).rejects.toMatchObject({
+    const error = await client('/plans').catch((cause) => cause);
+    expect(error).toMatchObject({
       name: 'HttpError',
       status: 401,
       message: '登录已失效',
+      details: { message: '登录已失效' },
     });
+    expect(error.cause).toBeUndefined();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     await expect(client('/plans')).resolves.toBe(null);
+  });
+  it('鉴权回调失败时保留 HTTP 错误状态、正文和回调异常', async () => {
+    const failure = new Error('刷新失败');
+    const client = createHttpClient({
+      fetch: async () => new Response('需要重新登录', { status: 401 }),
+      onUnauthorized: async () => {
+        throw failure;
+      },
+    });
+    await expect(client('/plans')).rejects.toMatchObject({
+      name: 'HttpError',
+      status: 401,
+      details: '需要重新登录',
+      cause: failure,
+    });
+  });
+  it.each([
+    ['HEAD', 200],
+    ['POST', 205],
+  ])('空响应 %s %i 的 JSON 结果为 null', async (method, status) => {
+    const client = createHttpClient({ fetch: async () => new Response(null, { status }) });
+    await expect(client('/plans', { method })).resolves.toBeNull();
+    await expect(client('/plans', { method, responseType: 'response' })).resolves.toHaveProperty(
+      'status',
+      status,
+    );
+  });
+  it('序列化 JSON 时保留公共请求头，单次请求可指定补丁的媒体类型', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const client = createHttpClient({
+      fetch,
+      getHeaders: () => ({ 'Content-Type': 'application/vnd.plan+json' }),
+    });
+    await client('/plans', { method: 'POST', body: { status: 'open' } });
+    await client('/plans/1', {
+      method: 'PATCH',
+      body: { status: null },
+      headers: { 'content-type': 'application/merge-patch+json' },
+    });
+    expect(fetch.mock.calls[0][1].headers.get('Content-Type')).toBe('application/vnd.plan+json');
+    expect(fetch.mock.calls[1][1].headers.get('Content-Type')).toBe('application/merge-patch+json');
+    expect(fetch.mock.calls[1][1].body).toBe('{"status":null}');
   });
   it('JSON body 只在普通对象时序列化', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response('{}'));

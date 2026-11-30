@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, inject, nextTick, provide } from 'vue';
 import { Form, Input, Modal } from 'ant-design-vue';
-import { JccFormModal, JccModal, JccProvider, openModal, useModal } from '@jcc/shared/components';
+import {
+  JccDownload,
+  JccFormModal,
+  JccModal,
+  JccProvider,
+  openModal,
+  useModal,
+} from '@jcc/shared/components';
 import { useAsyncTask } from '@jcc/shared/hooks';
 import { formatBytes } from '@jcc/shared/utils';
 
@@ -26,6 +33,33 @@ afterEach(() => {
 });
 
 describe('表单会话与取消后的新任务', () => {
+  it('出现放弃确认后保存，校验及提交期间不能关闭表单', async () => {
+    const pending = deferred();
+    const submit = vi.fn(() => pending.promise);
+    const wrapper = render(JccFormModal, {
+      props: { open: true, initialValues: { name: 'A' }, submit },
+    });
+    await flushPromises();
+    wrapper.findComponent(Form).props('model').name = 'B';
+    document.querySelector('.ant-modal-close').click();
+    await nextTick();
+    const discard = document.querySelector('.ant-alert .ant-btn-dangerous');
+    expect(discard).toBeTruthy();
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    // Vue 尚未移除确认框，旧按钮的点击也应被拦截。
+    discard.click();
+    await flushPromises();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.ant-alert .ant-btn-dangerous')).toBeNull();
+    document.querySelector('.ant-modal-footer .ant-btn-default').click();
+    expect(wrapper.emitted('cancel')).toBeUndefined();
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+    pending.resolve('完成');
+    await flushPromises();
+    expect(wrapper.emitted('saved')).toEqual([['完成', { name: 'B' }]]);
+    expect(wrapper.emitted('update:open')).toEqual([[false]]);
+  });
+
   it.each(['resolve', 'reject'])('旧提交 %s 后不关闭新表单，也不覆盖新提交状态', async (settle) => {
     const old = deferred(),
       current = deferred();
@@ -88,6 +122,33 @@ describe('表单会话与取消后的新任务', () => {
     state.cancel();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(task).not.toHaveBeenCalled();
+  });
+});
+
+describe('下载时切换文件', () => {
+  it.each(['请求开始前', '等待响应时'])('%s切换，仍下载并上报点击时的文件', async (when) => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const pending = deferred();
+    const request = vi.fn(() => pending.promise);
+    const file = { id: 1, name: 'A.txt' };
+    const next = { file: { id: 2, name: 'B.txt' }, request: vi.fn() };
+    const wrapper = render(JccDownload, { props: { file, request } });
+    if (when === '请求开始前') {
+      // 父级已经安排换行，但用户点击时按钮仍显示 A。
+      const update = wrapper.setProps(next);
+      wrapper.get('button').element.click();
+      await update;
+    } else {
+      await wrapper.get('button').trigger('click');
+      await flushPromises();
+      await wrapper.setProps(next);
+    }
+    expect(request).toHaveBeenCalledWith(file, { signal: expect.any(AbortSignal) });
+    expect(next.request).not.toHaveBeenCalled();
+    pending.resolve(new Blob(['A']));
+    await flushPromises();
+    expect(click.mock.instances[0].download).toBe('A.txt');
+    expect(wrapper.emitted('success')).toEqual([[file]]);
   });
 });
 

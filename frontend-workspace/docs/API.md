@@ -2,7 +2,7 @@
 
 本目录以源码形式提供公共组件、样式、状态方法、请求封装、工具方法、验证规则和共享 SVG。本机 Vite 项目可按根目录 `使用说明.md` 使用 `npm link` 链接 `frontend-workspace`。Vue、Ant Design Vue 和图标库是 peer 依赖。
 
-应用入口导入 `ant-design-vue/dist/reset.css` 与 `@jcc/shared/style.css`。JS 可从根入口按名称导入，也可从下表中的子路径按类别导入。独立 Vite 项目需将 `@jcc/shared/vite` 的 `jccLiveViteConfig()` 合入自己的配置。
+应用入口导入 `ant-design-vue/dist/reset.css` 与 `@jcc/shared/style.css`。JS 可从根入口按名称导入，也可从下表中的子路径按类别导入。独立 Vite 项目将 `@jcc/shared/vite` 的 `jccLiveViteConfig(projectRoot?)` 合入自己的配置。开发服务允许读取 Vite 识别出的业务工作区与公共库源码。
 
 各 JS 入口通过 package.json 的 `types` 条件提供 `types/*.d.ts`，无需将应用迁移为 TypeScript。JS 编辑器可提示参数、响应、组件属性与回调；`openModal` 从内容组件的 props/事件声明推导参数。Vue 组件的结构化自定义事件需在 `defineEmits` 中声明参数类型才能获得精确提示。原生 Ant 非冲突属性沿用 Ant 类型，插槽的任意透传范围仍以运行时为准。
 

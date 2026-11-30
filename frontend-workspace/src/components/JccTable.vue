@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Alert, Button, Empty, Table } from 'ant-design-vue';
-import JccPagination from './JccPagination.vue';
+import JccPagination, { paginationDefaults } from './JccPagination.vue';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   columns: { type: Array, default: () => [] },
@@ -23,17 +23,33 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:page', 'update:pageSize', 'page-change', 'change', 'retry']);
 const tableRef = ref();
-// 服务端模式直接展示传入页；只有客户端模式才在组件内切片。
-const rows = computed(() =>
-  props.pagination && props.mode === 'client'
-    ? props.dataSource.slice((props.page - 1) * props.pageSize, props.page * props.pageSize)
-    : props.dataSource,
-);
-const count = computed(() => (props.mode === 'client' ? props.dataSource.length : props.total));
+// 将全量本地数据交给 Ant Table，以同一份排序、筛选结果计算总数和分页。
+const clientPagination = computed(() => {
+  if (!props.pagination || props.mode !== 'client') return false;
+  return {
+    ...paginationDefaults,
+    ...props.paginationOptions,
+    current: props.page,
+    pageSize: props.pageSize,
+    total: undefined,
+    onChange(current, pageSize) {
+      const page = pageSize === props.pageSize ? current : 1;
+      if (page === props.page && pageSize === props.pageSize) return;
+      const change = { page, pageSize };
+      props.paginationOptions['onUpdate:page']?.(page);
+      props.paginationOptions.onChange?.(change);
+      changePage(change);
+    },
+  };
+});
 function changePage(value) {
   emit('update:page', value.page);
   if (value.pageSize !== props.pageSize) emit('update:pageSize', value.pageSize);
   emit('page-change', value);
+}
+function tableChange(pager, filters, sorter, extra) {
+  // 翻页仅走 page-change；排序和筛选保留 Ant 的原始 change 参数。
+  if (extra?.action !== 'paginate') emit('change', pager, filters, sorter, extra);
 }
 defineExpose({ tableRef });
 </script>
@@ -52,11 +68,11 @@ defineExpose({ tableRef });
       ref="tableRef"
       v-bind="{ size: 'small', bordered: true, ...$attrs }"
       :columns="columns"
-      :data-source="rows"
+      :data-source="dataSource"
       :row-key="rowKey"
-      :pagination="false"
+      :pagination="clientPagination"
       :loading="loading"
-      @change="(...args) => emit('change', ...args)"
+      @change="tableChange"
     >
       <template v-for="(_, name) in $slots" #[name]="scope">
         <slot :name="name" v-bind="scope || {}" />
@@ -64,11 +80,11 @@ defineExpose({ tableRef });
       <template v-if="!$slots.emptyText" #emptyText><Empty :description="emptyText" /></template>
     </Table>
     <JccPagination
-      v-if="pagination"
+      v-if="pagination && (!clientPagination || !dataSource.length)"
       v-bind="paginationOptions"
       :page="page"
       :page-size="pageSize"
-      :total="count"
+      :total="clientPagination ? 0 : total"
       @change="changePage"
     />
   </div>

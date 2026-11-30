@@ -36,7 +36,11 @@
   justify-content: flex-end;
   margin-top: 16px;
 }
-.jcc-pagination .ant-pagination-item-active {
+.jcc-table .ant-table-wrapper .ant-table-pagination.ant-pagination {
+  margin: 16px 0 0;
+}
+.jcc-pagination .ant-pagination-item-active,
+.jcc-table .ant-table-pagination .ant-pagination-item-active {
   background: var(--color-selection, #e9eefc);
 }
 .jcc-tree-search {
@@ -301,7 +305,8 @@
   .jcc-tree-table__content {
     padding: 16px 14px 18px;
   }
-  .jcc-pagination .ant-pagination {
+  .jcc-pagination .ant-pagination,
+  .jcc-table .ant-table-pagination.ant-pagination {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;

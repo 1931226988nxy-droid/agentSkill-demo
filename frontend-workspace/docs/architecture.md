@@ -17,7 +17,7 @@ frontend-workspace/
   scripts/       skill 清单与安装脚本
 ```
 
-包从 `@jcc/shared/components` 等分类路径导出。目标项目通过 `npm link @jcc/shared --save` 指向同一份源码，并在 Vite 中合入 `@jcc/shared/vite` 配置。详细步骤见根目录 `使用说明.md`；公开 API 见 `docs/API.md`。
+包从 `@jcc/shared/components` 等分类路径导出。业务项目通过包名建立本机开发链接，并在 Vite 中合入 `@jcc/shared/vite` 配置。接入命令见[使用说明](../../使用说明.md)，公开入口见 [API 文档](API.md)。
 
 通用组件、样式、无业务方法、请求封装和共享素材归本库。Java 服务地址、接口路径、业务字段、token、权限、路由和业务图片归使用项目。新增公共能力时从分类入口导出，更新 API 文档和测试，输入“同步公共组件库 skill”刷新目录。
 

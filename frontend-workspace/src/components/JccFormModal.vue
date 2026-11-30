@@ -25,7 +25,18 @@ const {
   loading,
   error,
   cancel: cancelTask,
-} = useAsyncTask(async ({ signal }, values) => props.submit(values, { signal }));
+} = useAsyncTask(async ({ signal }) => {
+  try {
+    await formRef.value.validate();
+  } catch {
+    // 校验反馈由 Form.Item 展示。
+    return;
+  }
+  if (signal.aborted) return;
+  const values = cloneQuery(model);
+  const result = await props.submit(values, { signal });
+  return { result, values };
+});
 // 每次打开时复制初始值，避免直接修改调用方的数据，并重置脏值基线。
 watch(
   () => props.open,
@@ -48,6 +59,7 @@ watch(
   { immediate: true, flush: 'sync' },
 );
 function close() {
+  if (loading.value) return;
   emit('update:open', false);
   emit('cancel');
   discardOpen.value = false;
@@ -60,18 +72,12 @@ function cancel() {
 }
 async function save() {
   if (loading.value || !props.open) return;
+  discardOpen.value = false;
   const currentSession = session;
   try {
-    await formRef.value.validate();
-  } catch {
-    return;
-  }
-  if (loading.value || currentSession !== session || !props.open) return;
-  try {
-    const values = cloneQuery(model);
-    const result = await run(values);
-    if (currentSession !== session || !props.open) return;
-    emit('saved', result, values);
+    const saved = await run();
+    if (!saved || currentSession !== session || !props.open) return;
+    emit('saved', saved.result, saved.values);
     emit('update:open', false);
   } catch (cause) {
     if (currentSession === session && props.open && cause.name !== 'AbortError')

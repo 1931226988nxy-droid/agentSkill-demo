@@ -1,4 +1,11 @@
-import type { Component, DefineComponent, FunctionalComponent, SlotsType, VNodeChild } from 'vue';
+import type {
+  Component,
+  DefineComponent,
+  FunctionalComponent,
+  PublicProps,
+  SlotsType,
+  VNodeChild,
+} from 'vue';
 import type {
   ButtonProps,
   ConfigProviderProps,
@@ -15,6 +22,7 @@ import type { AbortContext, PageChange } from './hooks.js';
 import type { TreeFieldNames, TreeKey } from './utils.js';
 
 type ContentSlots = Record<string, (props: any) => VNodeChild>;
+// 显式保留实例的 $props，供 openModal 从组件本身推导必填属性和事件。
 type PublicComponent<P, S extends Record<string, any> = ContentSlots> = DefineComponent<
   P,
   {},
@@ -25,8 +33,8 @@ type PublicComponent<P, S extends Record<string, any> = ContentSlots> = DefineCo
   {},
   {},
   string,
-  {},
-  {},
+  PublicProps,
+  Readonly<P>,
   {},
   SlotsType<S>
 >;

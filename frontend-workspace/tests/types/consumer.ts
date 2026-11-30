@@ -3,6 +3,7 @@ import {
   openModal,
   JccTree,
   JccTable,
+  JccUpload,
   type JccTableProps,
   type JccFormModalProps,
   useModal,
@@ -56,6 +57,26 @@ openModal({ component: defineComponent({ props: { optional: String } }) });
 openModal({ component: Editor, props: { name: '' }, on: { saved: (id: string) => id } });
 // @ts-expect-error 未声明的事件名需要被拒绝。
 openModal({ component: Editor, props: { name: '' }, on: { unknownEvent: () => {} } });
+// 验证公共库实际导出的 Vue 组件也保留 props 与事件参数。
+openModal({
+  component: JccUpload,
+  props: { upload: async (file) => ({ name: file.name }) },
+  on: { success: ({ file }) => file.name.toUpperCase() },
+});
+// @ts-expect-error JccUpload 的上传适配器必填。
+openModal({ component: JccUpload });
+// @ts-expect-error 传入空对象同样缺少 upload。
+boundModal.openModal({ component: JccUpload, props: {} });
+openModal({ component: JccTable });
+boundModal.openModal({
+  component: JccTable,
+  props: { page: 2 },
+  on: { pageChange: ({ page }) => page.toFixed() },
+});
+// @ts-expect-error 公共表格页码必须是数字。
+openModal({ component: JccTable, props: { page: '2' } });
+// @ts-expect-error 公共表格页码事件的参数是 PageChange 对象。
+openModal({ component: JccTable, on: { pageChange: (page: string) => page } });
 const table: JccTableProps = {
   mode: 'server',
   total: 10,
