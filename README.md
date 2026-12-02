@@ -13,17 +13,20 @@ npm ci
 npm run dev
 ```
 
-打开终端提示的地址，预览侧栏、树表、查询、表单、上传下载和可拖拽/全屏弹窗。预览使用本地数据，可在没有后端服务的情况下运行。
+打开终端提示的地址，预览侧栏、树表、查询、表单、上传下载和可拖拽/全屏弹窗。顶栏、侧栏和页签由各应用自行维护，可参考 [预览布局](frontend-workspace/playground/PreviewAppShell.vue)。预览使用本地数据，可在没有后端服务的情况下运行。
+
+要试用表格上传与图片上传，可在本地预览中打开「文件与素材」，也可以在预览地址后加上 `/?view=files` 直接进入。示例支持选择文件、点击文件名、编辑名称和删除；表格还可以切换搜索框与分页。接入参数见[上传组件说明](frontend-workspace/docs/ui.md#kittableupload--kitimageupload)。
 
 ## 在其他项目使用
 
 每位成员可将仓库克隆到自己选择的目录，按[使用说明](使用说明.md)在公共库目录注册源码，再在各业务项目按包名建立本机链接。Vue、Ant Design Vue 和图标库由应用提供；从分类入口导入能力：
 
 ```js
+import "ant-design-vue/dist/reset.css"; // 宿主选择使用 Ant 全局 reset 时导入
+import "frontend-kit/style.css";
 import { KitProvider, KitTree, openModal } from "frontend-kit/components";
 import { useTableQuery } from "frontend-kit/hooks";
 import { createHttpClient } from "frontend-kit/api";
-import "frontend-kit/style.css";
 ```
 
 开发时修改共享源码会触发已链接的 Vite 项目刷新。正式交付固定源码提交；已部署的应用需要重新构建部署。各公开入口附带类型声明，JS 项目也可获得参数与回调提示。

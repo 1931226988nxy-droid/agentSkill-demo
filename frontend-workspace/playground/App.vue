@@ -1,108 +1,6 @@
-<script setup>
-import { computed, h, ref } from 'vue';
-import { Button, FormItem, Input, InputSearch, Select, Space, Tag } from 'ant-design-vue';
-import { AppstoreOutlined, FileOutlined, FolderOutlined } from '@ant-design/icons-vue';
-import {
-  KitAppShell,
-  KitDownload,
-  KitFormModal,
-  KitPagePanel,
-  KitProvider,
-  KitQueryBar,
-  KitTable,
-  KitTree,
-  KitTreeSelect,
-  KitTreeTableLayout,
-  KitUpload,
-  openModal,
-} from 'frontend-kit/components';
-import { addIconUrl, documentImageUrl } from 'frontend-kit/assets';
-import ExampleEditor from './ExampleEditor.vue';
-
-const activeKey = ref('overview');
-const collapsed = ref(false);
-const mobileOpen = ref(true);
-const theme = ref('blue');
-const themeTokens = computed(() => ({
-  token: { colorPrimary: theme.value === 'green' ? '#16856b' : '#2475fc' },
-}));
-const navigation = [
-  { key: 'overview', label: '树表与查询', icon: () => h(AppstoreOutlined) },
-  { key: 'dialogs', label: '表单与弹窗', icon: () => h(FolderOutlined) },
-  { key: 'files', label: '文件与素材', icon: () => h(FileOutlined) },
-];
-const categories = [
-  {
-    key: 'all',
-    title: '全部分类',
-    children: [
-      { key: 'document', title: '文档' },
-      { key: 'image', title: '图片' },
-    ],
-  },
-];
-const records = [
-  { id: 1, name: '组件接入指南', category: 'document', type: '文档', status: '可用' },
-  { id: 2, name: '主题设计规范', category: 'document', type: '文档', status: '可用' },
-  { id: 3, name: '共享图标', category: 'image', type: '图片', status: '可用' },
-];
-const columns = [
-  { title: '序号', dataIndex: 'id', width: 80 },
-  { title: '名称', dataIndex: 'name' },
-  { title: '类别', dataIndex: 'type', width: 120 },
-  { title: '状态', dataIndex: 'status', width: 100 },
-];
-const selectedKeys = ref(['all']);
-const keyword = ref('');
-const appliedKeyword = ref('');
-const page = ref(1);
-const rows = computed(() =>
-  records.filter(
-    (row) =>
-      (selectedKeys.value[0] === 'all' ||
-        !selectedKeys.value.length ||
-        row.category === selectedKeys.value[0]) &&
-      row.name.includes(appliedKeyword.value),
-  ),
-);
-function search() {
-  appliedKeyword.value = keyword.value;
-  page.value = 1;
-}
-function reset() {
-  keyword.value = '';
-  search();
-}
-const saved = ref('');
-function showModal() {
-  const modal = openModal({
-    component: ExampleEditor,
-    props: { name: '示例名称' },
-    on: {
-      saved(value) {
-        saved.value = value;
-        modal.close();
-      },
-    },
-    modalProps: { title: '编辑示例', width: 640, footer: null },
-  });
-}
-const formOpen = ref(false);
-const files = ref([]);
-async function upload(file) {
-  return { name: file.name, id: 'local-preview' };
-}
-async function download() {
-  return {
-    blob: new Blob(['frontend-kit preview'], { type: 'text/plain' }),
-    filename: 'shared-preview.txt',
-  };
-}
-</script>
-
 <template>
   <KitProvider :theme="themeTokens" class="preview-root" :class="`preview-theme-${theme}`">
-    <KitAppShell
+    <PreviewAppShell
       v-model:active-key="activeKey"
       v-model:collapsed="collapsed"
       :items="navigation"
@@ -142,24 +40,26 @@ async function download() {
             <KitTree v-model:selected-keys="selectedKeys" :tree-data="categories" />
           </template>
           <template #content-header><h2>共享资源</h2></template>
-          <template #toolbar>
-            <KitQueryBar @search="search" @reset="reset">
-              <InputSearch
-                v-model:value="keyword"
+          <KitTable
+            :columns="columns"
+            :data-source="records"
+            :initial-query="initialQuery"
+            :filter-row="matchesResource"
+            mode="client"
+            :default-page-size="10"
+            :scroll="{ x: 620 }"
+          >
+            <template #actions="{ getData }">
+              <Button @click="getData">重置</Button>
+            </template>
+            <template #search="{ form }">
+              <Input
+                v-model:value="form.keyword"
                 aria-label="资源名称"
                 placeholder="输入资源名称"
-                @search="search"
               />
-            </KitQueryBar>
-          </template>
-          <KitTable
-            v-model:page="page"
-            :columns="columns"
-            :data-source="rows"
-            mode="client"
-            :page-size="10"
-            :scroll="{ x: 620 }"
-          />
+            </template>
+          </KitTable>
         </KitTreeTableLayout>
         <div v-else-if="activeKey === 'dialogs'" class="preview-section">
           <h2>弹窗与表单</h2>
@@ -174,7 +74,8 @@ async function download() {
         </div>
         <div v-else class="preview-section">
           <h2>上传、下载与共享素材</h2>
-          <p>上传仅演示本地适配器；刷新后清空。下载生成浏览器本地文本文件。</p>
+          <p>示例文件保存在当前页面。点击文件名可查看预览回调的结果。</p>
+          <UploadExamples />
           <KitUpload v-model:file-list="files" :upload="upload" accept=".txt,.pdf,.png" />
           <KitDownload :file="{ id: 'preview', name: 'shared-preview.txt' }" :request="download" />
           <Space>
@@ -183,7 +84,7 @@ async function download() {
           </Space>
         </div>
       </KitPagePanel>
-    </KitAppShell>
+    </PreviewAppShell>
     <KitFormModal
       v-model:open="formOpen"
       title="新增资源"
@@ -204,3 +105,101 @@ async function download() {
     </KitFormModal>
   </KitProvider>
 </template>
+
+<script setup>
+import { computed, h, ref } from 'vue';
+import { Button, FormItem, Input, Select, Space, Tag } from 'ant-design-vue';
+import { AppstoreOutlined, FileOutlined, FolderOutlined } from '@ant-design/icons-vue';
+import {
+  KitDownload,
+  KitFormModal,
+  KitPagePanel,
+  KitProvider,
+  KitTable,
+  KitTree,
+  KitTreeSelect,
+  KitTreeTableLayout,
+  KitUpload,
+  openModal,
+} from 'frontend-kit/components';
+import { addIconUrl, documentImageUrl } from 'frontend-kit/assets';
+import ExampleEditor from './ExampleEditor.vue';
+import PreviewAppShell from './PreviewAppShell.vue';
+import UploadExamples from './UploadExamples.vue';
+
+const navigation = [
+  { key: 'overview', label: '树表与查询', icon: () => h(AppstoreOutlined) },
+  { key: 'dialogs', label: '表单与弹窗', icon: () => h(FolderOutlined) },
+  { key: 'files', label: '文件与素材', icon: () => h(FileOutlined) },
+];
+const categories = [
+  {
+    key: 'all',
+    title: '全部分类',
+    children: [
+      { key: 'document', title: '文档' },
+      { key: 'image', title: '图片' },
+    ],
+  },
+];
+const records = [
+  { id: 1, name: '组件接入指南', category: 'document', type: '文档', status: '可用' },
+  { id: 2, name: '主题设计规范', category: 'document', type: '文档', status: '可用' },
+  { id: 3, name: '共享图标', category: 'image', type: '图片', status: '可用' },
+];
+const columns = [
+  { title: '序号', dataIndex: 'id', width: 80 },
+  { title: '名称', dataIndex: 'name' },
+  { title: '类别', dataIndex: 'type', width: 120 },
+  { title: '状态', dataIndex: 'status', width: 100 },
+];
+const initialQuery = { keyword: '' };
+
+const initialView = new URLSearchParams(window.location.search).get('view');
+// 预览应用负责导航、主题和示例数据；通过包的公开入口组合组件，演示业务项目的接入方式。
+const collapsed = ref(false);
+const mobileOpen = ref(true);
+const theme = ref('blue');
+const activeKey = ref(navigation.find((item) => item.key === initialView)?.key ?? 'overview');
+const selectedKeys = ref(['all']);
+const saved = ref('');
+const formOpen = ref(false);
+const files = ref([]);
+
+function matchesResource(row, query) {
+  const category = selectedKeys.value[0];
+  return (
+    (!category || category === 'all' || row.category === category) &&
+    row.name.includes(query.keyword.trim())
+  );
+}
+
+function showModal() {
+  const modal = openModal({
+    component: ExampleEditor,
+    props: { name: '示例名称' },
+    on: {
+      saved(value) {
+        saved.value = value;
+        modal.close();
+      },
+    },
+    modalProps: { title: '编辑示例', width: 640, footer: null },
+  });
+}
+
+async function upload(file) {
+  return { name: file.name, id: 'local-preview' };
+}
+
+async function download() {
+  return {
+    blob: new Blob(['frontend-kit preview'], { type: 'text/plain' }),
+    filename: 'shared-preview.txt',
+  };
+}
+
+const themeTokens = computed(() => ({
+  token: { colorPrimary: theme.value === 'green' ? '#16856b' : '#2475fc' },
+}));
+</script>

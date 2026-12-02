@@ -20,7 +20,7 @@
 
 ## 版本与跨电脑交付
 
-`frontend-kit` 当前是 `private: true` 的源码包，包版本为 `0.2.0`；`private` 用于防止误发布。开发通过 Git 同步与本机链接读取源码，变更写入根目录 [CHANGELOG](../../CHANGELOG.md) 的 Unreleased。
+`frontend-kit` 当前是 `private: true` 的源码包，包版本为 `0.3.0`；`private` 用于防止误发布。开发通过 Git 同步与本机链接读取源码，变更写入根目录 [CHANGELOG](../../CHANGELOG.md) 的 Unreleased。
 
 以下任一条件出现时，在下一次交付前启用固定版本管理：第二个需要独立上线的项目接入；首次修改不兼容的公共 API；跨开发机或 CI 需要复现同一份公共库。
 

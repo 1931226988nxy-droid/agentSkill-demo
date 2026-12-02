@@ -1,9 +1,7 @@
 # 布局组合
 
-- 外壳使用 KitAppShell 的 brand/items/activeKey 等参数及 header-actions/footer 插槽。
-- 页面使用 KitPagePanel；筛选和操作使用 KitQueryBar，主体用 KitTable 或自己的业务模块。
-- 左树右表组合 KitTree + KitTable；树选择事件转换为应用查询条件。
-- 侧栏、树宽度和基础间距来自共享主题。手机收起导航和分类树，宽表在自身容器内滚动。
-- 工作台使用模块卡片和快捷入口，信息密集页面保持紧凑；不要为了统一而让所有业务结构相同。
-- 档案系统原型的完整白色导航栏约 230px，图标导航栏约 72px；工作区使用浅灰背景与白色卡片。共享尺寸通过 `--sidebar-width`、`--sidebar-collapsed-width`、`--page-padding`、`--table-cell-*` 等变量调整，不按菜单序号隐藏元素。
-- 路由、权限、多页签缓存由真实应用负责。示例外壳的 activeKey 只展示消费方式，不冒充完整路由系统。
+顶栏、侧栏、路由、权限、多页签缓存与工作区高度由业务应用维护。新项目先检查已有布局，再决定如何组合公共组件。档案系统预览可参考 `playground/PreviewAppShell.vue` 和 `playground/preview.css`；该示例在桌面使用 230px 侧栏、收起后为 72px，窄屏保留页面导航。
+
+- `KitPagePanel` 提供标题和内容面板，按内容增高。全屏工作区的高度、滚动容器和背景由应用设置。
+- `KitQueryBar` 放置筛选和操作。左树右表可组合 `KitTreeTableLayout`、`KitTree` 和 `KitTable`，由页面把选择转换为查询条件。树宽通过分栏属性配置。
+- 工作台按模块组织卡片，宽表在自身容器内滚动。表格内边距使用 `--kit-table-cell-x` 和 `--kit-table-cell-y`。

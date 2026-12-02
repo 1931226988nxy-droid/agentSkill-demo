@@ -1,4 +1,4 @@
-# frontend-kit/hooks 0.2.0
+# frontend-kit/hooks
 
 ## useTableQuery({fetcher,initialFilters={},pageSize=20})
 

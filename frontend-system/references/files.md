@@ -1,6 +1,9 @@
 # 文件与公共方法
 
-上传用 KitUpload，下载用 KitDownload。实际接口按共享包 `docs/ui.md` 实现，不能在组件里硬编码后端 URL。
+基础上传用 KitUpload，附件表格用 KitTableUpload，图片卡片用 KitImageUpload，下载用 KitDownload。实际接口按共享包 `docs/ui.md` 实现。
+
+- 两种附件视图使用 `v-model:file-list` 与上传适配器。新文件须大于 0 字节，改名保留原扩展名，点击文件名称触发 `preview(file)`，由应用对接自己的文件服务。
+- 附件表格默认按文件名筛选，支持 `initialQuery.keyword`。`#actions` 可追加按钮；`#search="{ form, onSearch }"` 支持编辑条件后提交，也支持旧的 `{ keyword, search }` 即时搜索写法。实例的 `onSearch()` 和 `getData()` 分别用于提交与恢复初始条件。默认使用 KitPagination，`#pagination` 可替换分页器，`:pagination="false"` 可关闭分页。
 - 上传前校验 accept 和 maxSizeMb，回调 upload(file,{signal,onProgress}) 归一化为文件元数据。
 - 只有上传适配器报告真实进度时显示相应百分比；fetch 不提供真实上传进度时不编造进度。
 - 删除/卸载中止上传，取消后忽略晚到的成功结果。上传列表移除和服务端删除是不同业务动作。

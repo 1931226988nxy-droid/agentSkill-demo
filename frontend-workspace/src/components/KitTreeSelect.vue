@@ -1,23 +1,3 @@
-<script setup>
-import { computed } from 'vue';
-import { TreeSelect } from 'ant-design-vue';
-import { normalizeTree } from '../utils/index.js';
-defineOptions({ inheritAttrs: false });
-const props = defineProps({
-  value: { default: undefined },
-  treeData: { type: Array, default: () => [] },
-  fieldNames: {
-    type: Object,
-    default: () => ({ label: 'title', value: 'key', children: 'children' }),
-  },
-});
-const emit = defineEmits(['update:value', 'change']);
-const nodes = computed(() => normalizeTree(props.treeData, props.fieldNames));
-function change(value, label, extra) {
-  emit('update:value', value);
-  emit('change', value, label, extra);
-}
-</script>
 <template>
   <TreeSelect
     v-bind="{
@@ -38,3 +18,30 @@ function change(value, label, extra) {
     </template>
   </TreeSelect>
 </template>
+
+<script setup>
+import { computed } from 'vue';
+import { TreeSelect } from 'ant-design-vue';
+import { normalizeTree } from '../utils/index.js';
+
+// 使用与 KitTree 相同的字段映射，搜索、勾选和多选交给 Ant TreeSelect 处理。
+defineOptions({ inheritAttrs: false });
+const props = defineProps({
+  value: { default: undefined },
+  treeData: { type: Array, default: () => [] },
+  fieldNames: {
+    type: Object,
+    default: () => ({ label: 'title', value: 'key', children: 'children' }),
+  },
+});
+const emit = defineEmits(['update:value', 'change']);
+
+// value 按原样回传，保留单选、多选、labelInValue 及清空时各自的值结构。
+function change(value, label, extra) {
+  emit('update:value', value);
+  emit('change', value, label, extra);
+}
+
+// 按 fieldNames 为下拉树生成选项，保留节点的父子关系。
+const nodes = computed(() => normalizeTree(props.treeData, props.fieldNames));
+</script>

@@ -1,7 +1,21 @@
-# frontend-kit/theme 0.2.0
+# frontend-kit/theme
 
-style.css 导入 tokens.css 与布局样式。`src/theme/tokens.css` 是共享默认值来源，修改后重新构建消费项目。默认配色参考档案系统原型：#f2f3f8 页面、白色卡片、蓝青渐变顶栏、#4c78f4 品牌蓝、#e9eefc 选中底色与 #f0f1f5 表头；操作主色为 #246fee。
-createAntTheme() 在浏览器 CSS 加载后读取变量，生成 Ant Design Vue 4.x Token。通过 KitProvider 使用。
-header-start/mid/end、color-brand、color-primary、color-page、color-toolbar、color-selection、font-body、radius-_、sidebar-width、sidebar-collapsed-width、tree-width 和 table-cell-_ 均可调整。
-应用局部类可以覆盖 CSS 变量，组件 Token 可通过 KitProvider theme 覆盖；不要复制整份主题到各应用。
-完整 SSR、运行时多主题切换与浏览器兼容范围由真实项目单独验证。
+导入 `frontend-kit/style.css` 加载共享主题和组件样式。库在 `:root` 定义带 `--kit-` 前缀的变量；宿主决定文档字体、页面背景、色彩方案和高度。宿主如使用 Ant 的全局 reset，先引入 `ant-design-vue/dist/reset.css`。
+
+`src/theme/tokens.css` 是公共变量清单。以下覆盖应在库样式之后加载，并在 `KitProvider` 挂载前就绪。
+
+```css
+:root {
+  --kit-color-primary: #16856b;
+  --kit-table-cell-y: 6px;
+}
+```
+
+`KitProvider` 在浏览器挂载前用 `createAntTheme()` 读取文档根元素上的变量。局部设置 CSS 变量可调整该容器内的组件样式。仅给某个区域设置 Ant 主题时，传入该区域的 `KitProvider.theme`；通过该 Provider 打开的弹窗也继承其 Ant 主题。
+
+## 从 0.2 迁移
+
+- 公共变量加上 `kit-` 前缀，例如 `--color-primary` 改成 `--kit-color-primary`，`--modal-width` 改成 `--kit-modal-width`。同步修改业务样式中的变量定义和 `var()` 引用。
+- 顶栏渐变、品牌字号、侧栏宽度、页面内边距和满屏高度归各应用配置。示例见 [preview.css](../playground/preview.css)。
+- 原来导入 `KitAppShell` 的页面改用自己的布局组件。需要延续原有外观时，可从 [PreviewAppShell.vue](../playground/PreviewAppShell.vue) 和预览样式提取所需部分，再接入本项目路由和权限。
+- 若页面直接使用过旧示例的布局类（如 `.fs-home-top`、`.fs-quick-grid`），请将对应样式迁入业务页面。树表页面可改用 `KitTreeTableLayout`。

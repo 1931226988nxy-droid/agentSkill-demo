@@ -10,22 +10,26 @@ import type {
   ButtonProps,
   ConfigProviderProps,
   FormProps,
-  MenuProps,
   ModalProps,
   PaginationProps,
+  Table,
   TableProps,
   TreeProps,
   TreeSelectProps,
   UploadProps,
 } from 'ant-design-vue';
-import type { AbortContext, PageChange } from './hooks.js';
+import type { AbortContext, ListResult, PageChange } from './hooks.js';
 import type { TreeFieldNames, TreeKey } from './utils.js';
 
 type ContentSlots = Record<string, (props: any) => VNodeChild>;
 // 显式保留实例的 $props，供 openModal 从组件本身推导必填属性和事件。
-type PublicComponent<P, S extends Record<string, any> = ContentSlots> = DefineComponent<
+type PublicComponent<
   P,
-  {},
+  S extends Record<string, any> = ContentSlots,
+  Exposed = {},
+> = DefineComponent<
+  P,
+  Exposed,
   {},
   {},
   {},
@@ -56,12 +60,17 @@ export type ComponentEvents<C> = {
     : never;
 };
 export type ModalEventHandler = (event: MouseEvent, handle: ModalHandle) => unknown;
+type ModalTitle = VNodeChild | (() => VNodeChild);
 type RequiredKeys<P> = { [K in keyof P]-?: {} extends Pick<P, K> ? never : K }[keyof P];
 interface ModalOptionsBase<C extends Component> {
   component: C;
   on?: ComponentEvents<NoInfer<C>>;
   slots?: ContentSlots;
-  modalProps?: Omit<ModalProps, 'open' | 'visible' | 'modalRender' | 'onOk' | 'onCancel'> & {
+  modalProps?: Omit<
+    ModalProps,
+    'open' | 'visible' | 'title' | 'modalRender' | 'onOk' | 'onCancel'
+  > & {
+    title?: ModalTitle;
     onOk?: ModalEventHandler;
     onCancel?: ModalEventHandler;
   };
@@ -91,20 +100,6 @@ export type KitProviderProps = {
   size?: 'small' | 'middle' | 'large';
 };
 export const KitProvider: PublicComponent<KitProviderProps>;
-export interface KitAppShellProps {
-  activeKey: string;
-  items?: MenuProps['items'];
-  collapsed?: boolean;
-  brand?: string;
-  shortName?: string;
-  brandMark?: string;
-  userName?: string;
-  department?: string;
-  showTabs?: boolean;
-  'onUpdate:activeKey'?: (key: string) => void;
-  'onUpdate:collapsed'?: (collapsed: boolean) => void;
-}
-export const KitAppShell: PublicComponent<KitAppShellProps>;
 export const KitPagePanel: PublicComponent<{ title?: string }>;
 export const KitQueryBar: PublicComponent<{
   loading?: boolean;
@@ -124,11 +119,33 @@ export type KitPaginationProps = Omit<
   onChange?: (value: PageChange) => void;
 };
 export const KitPagination: PublicComponent<KitPaginationProps>;
-export type KitTableProps = Omit<TableProps, 'pagination' | 'loading' | 'rowKey'> & {
-  rowKey?: string | ((record: any) => TreeKey);
+type TableForm = Record<string, any>;
+type TableQueryMethods = {
+  onSearch(): Promise<void>;
+  getData(): Promise<void>;
+};
+type TableSearchScope = TableQueryMethods & { form: TableForm };
+type TableRequestParams<Query extends object> = Omit<Query, keyof PageChange> & PageChange;
+type TablePaginationScope = PageChange & {
+  total: number;
+  changePage: { (value: PageChange): void; (page: number, pageSize?: number): void };
+};
+type AntTableInstance = InstanceType<typeof Table>;
+type AntTableSlots = AntTableInstance['$slots'];
+type TableCellScope = Parameters<NonNullable<AntTableSlots['bodyCell']>>[0] & { rowNumber: number };
+export type KitTableProps<
+  Row extends object = Record<string, any>,
+  Query extends object = TableForm,
+> = Omit<TableProps<Row>, 'pagination' | 'loading' | 'rowKey'> & {
+  rowKey?: string | ((record: Row) => TreeKey);
+  initialQuery?: Query;
+  request?: (params: TableRequestParams<Query>, context: AbortContext) => Promise<ListResult<Row>>;
+  filterRow?: (record: Row, query: Query) => boolean;
+  onSearch?: (params: TableRequestParams<Query>) => void;
   mode?: 'server' | 'client';
   page?: number;
   pageSize?: number;
+  defaultPageSize?: number;
   total?: number;
   pagination?: boolean;
   paginationOptions?: KitPaginationProps;
@@ -140,7 +157,17 @@ export type KitTableProps = Omit<TableProps, 'pagination' | 'loading' | 'rowKey'
   onPageChange?: (value: PageChange) => void;
   onRetry?: () => void;
 };
-export const KitTable: PublicComponent<KitTableProps>;
+export const KitTable: PublicComponent<
+  KitTableProps,
+  ContentSlots &
+    Omit<AntTableSlots, 'bodyCell'> & {
+      actions?: (scope: TableSearchScope) => VNodeChild;
+      search?: (scope: TableSearchScope) => VNodeChild;
+      pagination?: (scope: TablePaginationScope) => VNodeChild;
+      bodyCell?: (scope: TableCellScope) => VNodeChild;
+    },
+  TableQueryMethods & { tableRef: AntTableInstance | null | undefined }
+>;
 export type KitTreeProps = Omit<TreeProps, 'treeData' | 'fieldNames' | 'selectedKeys'> & {
   treeData?: Record<string, unknown>[];
   fieldNames?: TreeFieldNames;
@@ -172,19 +199,70 @@ export type UploadAdapter = (
   file: File,
   context: AbortContext & { onProgress(percent: number): void },
 ) => Promise<Record<string, unknown> | void>;
+export type KitUploadFile = NonNullable<UploadProps['fileList']>[number] & {
+  data?: Record<string, unknown>;
+};
+type UploadChange = Omit<Parameters<NonNullable<UploadProps['onChange']>>[0], 'fileList'> & {
+  fileList: KitUploadFile[];
+};
 export type KitUploadProps = Omit<
   UploadProps,
-  'action' | 'customRequest' | 'beforeUpload' | 'onChange'
+  'action' | 'customRequest' | 'beforeUpload' | 'onChange' | 'fileList' | 'onUpdate:fileList'
 > & {
+  fileList?: KitUploadFile[];
   upload: UploadAdapter;
   maxSizeMb?: number;
   beforeUpload?: (file: File, files: File[]) => boolean | void | Promise<boolean | void>;
-  'onUpdate:fileList'?: (files: NonNullable<UploadProps['fileList']>) => void;
-  onChange?: UploadProps['onChange'];
+  'onUpdate:fileList'?: (files: KitUploadFile[]) => void;
+  onChange?: (change: UploadChange) => void;
   onSuccess?: (value: { file: File; result: Record<string, unknown> | void }) => void;
   onError?: (error: unknown, file: File) => void;
 };
 export const KitUpload: PublicComponent<KitUploadProps>;
+type UploadAction = 'upload' | 'edit' | 'save' | 'cancel' | 'remove';
+export interface KitImageUploadProps {
+  fileList?: KitUploadFile[];
+  upload: UploadAdapter;
+  accept?: string;
+  maxSizeMb?: number;
+  multiple?: boolean;
+  disabled?: boolean;
+  actionLabels?: Partial<Record<UploadAction, string>>;
+  'onUpdate:fileList'?: (files: KitUploadFile[]) => void;
+  onPreview?: (file: KitUploadFile) => void;
+  onSuccess?: KitUploadProps['onSuccess'];
+  onError?: KitUploadProps['onError'];
+}
+export interface KitTableUploadProps extends KitImageUploadProps {
+  initialQuery?: TableForm & { keyword?: string };
+  pagination?: boolean;
+  defaultPageSize?: number;
+  actionLabels?: Partial<Record<UploadAction | 'removeSelected', string>>;
+}
+type FileIconScope = { file: KitUploadFile };
+type UploadIconSlots = {
+  'upload-icon'?: () => VNodeChild;
+  'edit-icon'?: (scope: FileIconScope) => VNodeChild;
+  'save-icon'?: (scope: FileIconScope) => VNodeChild;
+  'cancel-icon'?: (scope: FileIconScope) => VNodeChild;
+  'remove-icon'?: (scope: FileIconScope) => VNodeChild;
+};
+export const KitImageUpload: PublicComponent<KitImageUploadProps, UploadIconSlots>;
+export const KitTableUpload: PublicComponent<
+  KitTableUploadProps,
+  Omit<UploadIconSlots, 'remove-icon'> & {
+    'remove-icon'?: (
+      scope: { file: KitUploadFile; files?: never } | { file?: never; files: KitUploadFile[] },
+    ) => VNodeChild;
+    'file-icon'?: (props: { file: KitUploadFile }) => VNodeChild;
+    actions?: (scope: TableSearchScope) => VNodeChild;
+    search?: (
+      scope: TableSearchScope & { keyword: string; search(keyword: string): void },
+    ) => VNodeChild;
+    pagination?: (scope: TablePaginationScope) => VNodeChild;
+  },
+  TableQueryMethods
+>;
 export interface DownloadFile extends Record<string, unknown> {
   id?: TreeKey;
   name?: string;
@@ -202,7 +280,7 @@ export type KitDownloadProps = Omit<ButtonProps, 'onClick' | 'loading'> & {
 };
 export const KitDownload: PublicComponent<KitDownloadProps>;
 export type KitModalProps = Omit<ModalProps, 'modalRender' | 'title'> & {
-  title?: string;
+  title?: ModalTitle;
   draggable?: boolean;
   fullscreen?: boolean;
   'onUpdate:open'?: (open: boolean) => void;
@@ -223,5 +301,5 @@ export type KitFormModalProps = Omit<
 };
 export const KitFormModal: PublicComponent<
   KitFormModalProps,
-  { default?: (props: { model: Record<string, any> }) => VNodeChild }
+  { default?: (props: { model: Record<string, any>; loading: boolean }) => VNodeChild }
 >;

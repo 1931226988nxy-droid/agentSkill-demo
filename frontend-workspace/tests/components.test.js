@@ -2,10 +2,11 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { h, nextTick } from 'vue';
 import { Form, Input, Pagination, Table, Tree, TreeSelect, Upload } from 'ant-design-vue';
+import PreviewAppShell from '../playground/PreviewAppShell.vue';
 import {
-  KitAppShell,
   KitDownload,
   KitFormModal,
+  KitPagePanel,
   KitPagination,
   KitTable,
   KitTree,
@@ -23,9 +24,9 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   document.body.innerHTML = '';
 });
-describe('应用外壳用户入口', () => {
+describe('预览应用的外壳', () => {
   it('可替换默认用户入口，并将用户信息传给插槽', () => {
-    const wrapper = render(KitAppShell, {
+    const wrapper = render(PreviewAppShell, {
       props: { activeKey: '', userName: '馆员甲', department: '馆员' },
       slots: {
         user: ({ userName, department }) =>
@@ -34,6 +35,30 @@ describe('应用外壳用户入口', () => {
     });
     expect(wrapper.find('.custom-user').text()).toBe('馆员甲 · 馆员');
     expect(wrapper.find('.fs-user').exists()).toBe(false);
+  });
+  it('从嵌套菜单生成叶级页签，关闭桌面页签时保留窄屏导航', () => {
+    const wrapper = render(PreviewAppShell, {
+      props: {
+        activeKey: 'tree',
+        showTabs: false,
+        items: [
+          null,
+          { type: 'divider' },
+          { key: 'resources', label: '资源', children: [{ key: 'tree', label: '分类树' }] },
+        ],
+      },
+    });
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['分类树']);
+    expect(wrapper.find('.fs-page-tabs--mobile-only').exists()).toBe(true);
+    expect(wrapper.findAll('main')).toHaveLength(1);
+    expect(wrapper.get('main').attributes('aria-label')).toBe('分类树');
+  });
+});
+describe('页面面板', () => {
+  it('只传 extra 插槽也会显示操作，不会生成空标题', () => {
+    const wrapper = render(KitPagePanel, { slots: { extra: '<button>导出</button>' } });
+    expect(wrapper.get('header button').text()).toBe('导出');
+    expect(wrapper.find('h1').exists()).toBe(false);
   });
 });
 describe('分页和表格组合', () => {

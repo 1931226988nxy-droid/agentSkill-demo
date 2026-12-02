@@ -92,7 +92,7 @@ describe('方法和主题契约', () => {
   it('读取 CSS 主题变量供 Ant 使用', () => {
     const spy = vi.spyOn(globalThis, 'getComputedStyle').mockReturnValue({
       getPropertyValue: (key) =>
-        ({ '--color-primary': '#16856b', '--font-body': '14px' })[key] || '0',
+        ({ '--kit-color-primary': '#16856b', '--kit-font-body': '14px' })[key] || '0',
     });
     try {
       const theme = createAntTheme();

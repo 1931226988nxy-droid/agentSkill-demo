@@ -2,7 +2,7 @@
 
 <!-- 由 frontend-workspace/scripts/sync-skill.mjs 生成；请修改实际源码，再运行 npm run sync:skill。 -->
 
-源码链接入口：`frontend-kit`。在应用入口单独导入 `frontend-kit/style.css`。组件细节以真实源码和 API 文档为准。
+源码包 `frontend-kit`。在应用入口导入 `frontend-kit/style.css`。如需 Ant 全局 reset，先导入 `ant-design-vue/dist/reset.css`。组件细节见源码和 API 文档。
 
 ## 公共组件与调用方法
 
@@ -15,6 +15,8 @@
 - `KitTreeTableLayout`
 - `KitTreeSelect`
 - `KitUpload`
+- `KitTableUpload`
+- `KitImageUpload`
 - `KitDownload`
 - `KitFormModal`
 - `KitModal`
@@ -22,7 +24,6 @@
 - `useModal`
 - `KitPagePanel`
 - `KitQueryBar`
-- `KitAppShell`
 
 ## 状态方法
 
@@ -77,6 +78,12 @@
 
 - `documentImageUrl`
 - `addIconUrl`
+
+## Vite 源码链接配置
+
+导入路径：`frontend-kit/vite`；导出源码：共享包 `vite.live.js`。
+
+- `kitLiveViteConfig`
 
 ## 静态素材
 

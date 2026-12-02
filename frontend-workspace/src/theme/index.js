@@ -1,42 +1,44 @@
 // tokens.css -> Ant Design Vue 4.x。调用需在浏览器加载 CSS 后进行。
 export function createAntTheme() {
   const css = getComputedStyle(document.documentElement);
+  // 从根元素读取指定 CSS 变量，去掉值两端的空白。
   const read = (name) => css.getPropertyValue(name).trim();
+  // 提取字号、圆角等尺寸变量的数值供 Ant Design Vue 使用。
   const number = (name) => Number.parseFloat(read(name));
   return {
     token: {
-      colorPrimary: read('--color-primary'),
-      colorInfo: read('--color-primary'),
-      colorSuccess: read('--color-success'),
-      colorWarning: read('--color-warning'),
-      colorError: read('--color-danger'),
-      colorText: read('--color-text'),
-      colorTextSecondary: read('--color-text-muted'),
-      colorBgLayout: read('--color-page'),
-      colorBgContainer: read('--color-surface'),
-      colorBgElevated: read('--color-surface'),
-      colorBorder: read('--color-border'),
-      colorBorderSecondary: read('--color-border-soft'),
-      colorFillAlter: read('--color-toolbar'),
-      colorLink: read('--color-primary'),
-      fontFamily: read('--font-family'),
-      fontSize: number('--font-body'),
-      fontSizeSM: number('--font-small'),
-      borderRadius: number('--radius-control'),
-      controlHeight: number('--control-height'),
-      controlHeightSM: number('--control-height-small'),
+      colorPrimary: read('--kit-color-primary'),
+      colorInfo: read('--kit-color-primary'),
+      colorSuccess: read('--kit-color-success'),
+      colorWarning: read('--kit-color-warning'),
+      colorError: read('--kit-color-danger'),
+      colorText: read('--kit-color-text'),
+      colorTextSecondary: read('--kit-color-text-muted'),
+      colorBgLayout: read('--kit-color-page'),
+      colorBgContainer: read('--kit-color-surface'),
+      colorBgElevated: read('--kit-color-surface'),
+      colorBorder: read('--kit-color-border'),
+      colorBorderSecondary: read('--kit-color-border-soft'),
+      colorFillAlter: read('--kit-color-toolbar'),
+      colorLink: read('--kit-color-primary'),
+      fontFamily: read('--kit-font-family'),
+      fontSize: number('--kit-font-body'),
+      fontSizeSM: number('--kit-font-small'),
+      borderRadius: number('--kit-radius-control'),
+      controlHeight: number('--kit-control-height'),
+      controlHeightSM: number('--kit-control-height-small'),
     },
     components: {
       Table: {
-        colorFillAlter: read('--color-table-header'),
-        colorTextHeading: read('--color-text'),
-        borderRadiusLG: number('--radius-control'),
+        colorFillAlter: read('--kit-color-table-header'),
+        colorTextHeading: read('--kit-color-text'),
+        borderRadiusLG: number('--kit-radius-control'),
       },
       Menu: {
-        controlItemBgActive: read('--color-selection'),
-        colorPrimary: read('--color-primary'),
+        controlItemBgActive: read('--kit-color-selection'),
+        colorPrimary: read('--kit-color-primary'),
       },
-      Tree: { controlItemBgActive: read('--color-selection') },
+      Tree: { controlItemBgActive: read('--kit-color-selection') },
     },
   };
 }

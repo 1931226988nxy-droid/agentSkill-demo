@@ -12,6 +12,7 @@ export function useAsyncTask(task) {
   const loading = ref(false),
     error = ref(null);
   let active, controller;
+  // 启动任务。执行期间重复调用时返回已有的 Promise。
   function run(...args) {
     if (active) return active;
     const current = (controller = new AbortController());
@@ -22,6 +23,7 @@ export function useAsyncTask(task) {
         if (current.signal.aborted) throw new DOMException('操作已取消', 'AbortError');
         return task({ signal: current.signal }, ...args);
       })
+      // 任务可能忽略取消信号，返回结果前再检查一次，以免把已取消的任务报告为成功。
       .then((result) => {
         if (current.signal.aborted) throw new DOMException('操作已取消', 'AbortError');
         return result;
@@ -39,6 +41,7 @@ export function useAsyncTask(task) {
       });
     return active;
   }
+  // 向当前任务发出取消信号，并允许立即开始下一次调用。
   function cancel() {
     controller?.abort();
     controller = undefined;

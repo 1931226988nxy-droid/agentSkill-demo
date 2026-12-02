@@ -1,9 +1,12 @@
-import { defineComponent } from 'vue';
+import { defineComponent, useTemplateRef } from 'vue';
 import {
   openModal,
   KitTree,
   KitTable,
   KitUpload,
+  KitTableUpload,
+  KitImageUpload,
+  type KitImageUploadProps,
   type KitTableProps,
   type KitFormModalProps,
   useModal,
@@ -82,6 +85,105 @@ const table: KitTableProps = {
   total: 10,
   onPageChange: ({ page }) => page.toFixed(),
 };
+type Person = { id: number; name: string };
+type PersonQuery = { keyword: string };
+const managedTable: KitTableProps<Person, PersonQuery> = {
+  initialQuery: { keyword: '' },
+  defaultPageSize: 10,
+  rowKey: (record) => record.id,
+  onSearch: ({ keyword, page }) => keyword.trim() + page.toString(),
+  filterRow: (record, query) => record.name.includes(query.keyword),
+  scroll: { x: 500 },
+  request: async ({ keyword, page, pageSize }, { signal }) => {
+    keyword.trim();
+    signal.throwIfAborted();
+    return { items: [{ id: page * pageSize, name: keyword }], total: 1 };
+  },
+};
+const invalidTableRequest: KitTableProps<Person, PersonQuery> = {
+  // @ts-expect-error 服务端分页响应必须提供 total。
+  request: async () => ({ items: [] }),
+};
+void invalidTableRequest;
+const tableElement = useTemplateRef<InstanceType<typeof KitTable>>('records');
+const searchDone: Promise<void> | undefined = tableElement.value?.onSearch();
+const resetDone: Promise<void> | undefined = tableElement.value?.getData();
+tableElement.value?.tableRef?.$el;
+// @ts-expect-error 查询方法读取插槽表单。
+tableElement.value?.onSearch({ keyword: 'test' });
+type TableSlots = InstanceType<typeof KitTable>['$slots'];
+const bodyCell: NonNullable<TableSlots['bodyCell']> = ({ column, index, record, rowNumber }) => {
+  index.toFixed();
+  rowNumber.toFixed();
+  // @ts-expect-error 跨页序号是数字。
+  rowNumber.trim();
+  return column.key === 'sequence' ? rowNumber : record.name;
+};
+const headerCell: NonNullable<TableSlots['headerCell']> = ({ column }) => String(column.key);
+// Ant 列配置也可以引用应用自定义的具名插槽。
+const nameBadge: TableSlots['nameBadge'] = ({ record }) => record.name;
+void nameBadge;
+const searchFields: NonNullable<TableSlots['search']> = ({ form, onSearch }) => {
+  form.keyword = 'test';
+  onSearch();
+  return null;
+};
+const toolbar: NonNullable<TableSlots['actions']> = ({ form, getData }) => {
+  void getData().then(() => form.keyword);
+  return null;
+};
+const pageButtons: NonNullable<TableSlots['pagination']> = ({
+  page,
+  pageSize,
+  total,
+  changePage,
+}) => {
+  changePage(page + 1);
+  changePage({ page, pageSize });
+  // @ts-expect-error 页码和页容量使用数字。
+  changePage('1');
+  return total;
+};
+void [
+  managedTable,
+  searchDone,
+  resetDone,
+  bodyCell,
+  headerCell,
+  searchFields,
+  pageButtons,
+  toolbar,
+];
+const imageUpload: KitImageUploadProps = {
+  upload: async (file, { signal }) => ({ name: file.name, aborted: signal.aborted }),
+  actionLabels: { save: '确认名称' },
+  onPreview: (file) => file.name.toUpperCase(),
+};
+boundModal.openModal({ component: KitImageUpload, props: imageUpload });
+openModal({ component: KitTableUpload, props: { ...imageUpload, pagination: false } });
+type PagerSlot = NonNullable<InstanceType<typeof KitTableUpload>['$slots']['pagination']>;
+const customPager: PagerSlot = ({ page, pageSize, changePage }) => {
+  changePage({ page: page + 1, pageSize });
+  return null;
+};
+const uploadTableElement = useTemplateRef<InstanceType<typeof KitTableUpload>>('attachments');
+uploadTableElement.value?.onSearch();
+uploadTableElement.value?.getData();
+const uploadSearch: NonNullable<InstanceType<typeof KitTableUpload>['$slots']['search']> = ({
+  form,
+  onSearch,
+  keyword,
+  search,
+}) => {
+  form.keyword = keyword.trim();
+  onSearch();
+  search('');
+  return null;
+};
+void uploadSearch;
+void customPager;
+// @ts-expect-error 上传适配器必填。
+boundModal.openModal({ component: KitTableUpload, props: { defaultPageSize: 5 } });
 // @ts-expect-error 分页模式仅支持 server/client。
 const badTable: KitTableProps = { mode: 'auto' };
 const form: KitFormModalProps = {

@@ -1,3 +1,4 @@
+/** 按 1024 进位显示文件大小。空值、负数或无效数值显示为“—”。 */
 export function formatBytes(value) {
   if (value == null || (typeof value === 'string' && value.trim() === '')) return '—';
   const size = Number(value);
@@ -12,6 +13,7 @@ export function formatBytes(value) {
   return `${Number((size / 1024 ** index).toFixed(precision))} ${units[index]}`;
 }
 
+/** 按指定地区和时区格式化日期，可选择显示时分。 */
 export function formatDate(value, { dateOnly = true, locale = 'zh-CN', timeZone } = {}) {
   if (value == null || value === '') return '—';
   const date = value instanceof Date ? value : new Date(value);
@@ -25,7 +27,7 @@ export function formatDate(value, { dateOnly = true, locale = 'zh-CN', timeZone 
   }).format(date);
 }
 
-/** 查询参数约定为普通 JSON 数据，不保存函数、DOM 或 Vue ref。 */
+/** 深拷贝普通 JSON 查询参数，让后续编辑与已提交的筛选条件彼此独立。 */
 export function cloneQuery(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -39,6 +41,7 @@ export function cloneQuery(value) {
  */
 export function debounce(fn, delay = 250) {
   let timer;
+  // 重新开始计时，延迟执行最后一次调用。
   function debounced(...args) {
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -46,6 +49,7 @@ export function debounce(fn, delay = 250) {
       fn.apply(this, args);
     }, delay);
   }
+  // 撤销尚未执行的调用。
   debounced.cancel = () => {
     clearTimeout(timer);
     timer = undefined;

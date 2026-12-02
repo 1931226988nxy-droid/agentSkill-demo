@@ -1,9 +1,3 @@
-<script setup>
-import { Button, Space } from 'ant-design-vue';
-import { SearchOutlined } from '@ant-design/icons-vue';
-defineProps({ loading: Boolean, showReset: { type: Boolean, default: true } });
-const emit = defineEmits(['search', 'reset']);
-</script>
 <template>
   <div class="fs-toolbar">
     <div class="kit-toolbar-actions"><slot name="actions" /></div>
@@ -21,3 +15,13 @@ const emit = defineEmits(['search', 'reset']);
     </form>
   </div>
 </template>
+
+<script setup>
+import { Button, Space } from 'ant-design-vue';
+import { SearchOutlined } from '@ant-design/icons-vue';
+
+// 默认插槽放查询字段，actions 放表单外的业务按钮。提交表单触发 search。
+// 查询条件、重置后的值和请求状态由调用方管理。
+defineProps({ loading: Boolean, showReset: { type: Boolean, default: true } });
+const emit = defineEmits(['search', 'reset']);
+</script>

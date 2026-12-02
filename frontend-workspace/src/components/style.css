@@ -10,23 +10,55 @@
 .kit-table {
   min-width: 0;
 }
+.kit-table__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+.kit-table__actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.kit-table__toolbar .kit-table__search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.kit-table__search > :where(.ant-input, .ant-input-affix-wrapper) {
+  width: 200px;
+  max-width: 100%;
+}
+.kit-table__search .ant-form-item {
+  margin: 0;
+}
 .kit-table .ant-table-container {
-  border-top: 2px solid var(--color-brand, #4c78f4);
+  border-top: 2px solid var(--kit-color-brand, #4c78f4);
 }
 .kit-table .ant-table-thead > tr > th {
-  background: var(--color-table-header, #f0f1f5);
-  color: var(--color-text, #262b35);
+  background: var(--kit-color-table-header, #f0f1f5);
+  color: var(--kit-color-text, #262b35);
   font-weight: 600;
 }
 .kit-table .ant-table-tbody > tr:nth-child(odd) > td {
   background: #fafafb;
 }
 .kit-table .ant-table-tbody > tr:hover > td {
-  background: var(--color-hover, #f5f8ff);
+  background: var(--kit-color-hover, #f5f8ff);
 }
 .kit-table .ant-table-small .ant-table-thead > tr > th,
 .kit-table .ant-table-small .ant-table-tbody > tr > td {
-  padding: var(--table-cell-y, 11px) var(--table-cell-x, 12px);
+  padding: var(--kit-table-cell-y, 11px) var(--kit-table-cell-x, 12px);
 }
 .kit-table-error {
   margin-bottom: 12px;
@@ -41,17 +73,17 @@
 }
 .kit-pagination .ant-pagination-item-active,
 .kit-table .ant-table-pagination .ant-pagination-item-active {
-  background: var(--color-selection, #e9eefc);
+  background: var(--kit-color-selection, #e9eefc);
 }
 .kit-tree-search {
   margin-bottom: 12px;
 }
 .kit-tree .ant-tree-node-content-wrapper:hover {
-  background: var(--color-hover, #f3f7fc);
+  background: var(--kit-color-hover, #f3f7fc);
 }
 .kit-tree .ant-tree-node-selected {
-  background: var(--color-selection, #eaf0ff);
-  color: var(--color-selection-text, #246bbd);
+  background: var(--kit-color-selection, #eaf0ff);
+  color: var(--kit-color-selection-text, #246bbd);
 }
 .kit-tree-table {
   display: grid;
@@ -88,7 +120,7 @@
   min-height: 45px;
   margin-bottom: 18px;
   padding-bottom: 18px;
-  border-bottom: 1px solid var(--color-border-soft, #e7ebf0);
+  border-bottom: 1px solid var(--kit-color-border-soft, #e7ebf0);
 }
 .kit-tree-table__content-header h2 {
   display: flex;
@@ -97,7 +129,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: var(--font-section, 18px);
+  font-size: var(--kit-font-section, 18px);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -107,14 +139,14 @@
   flex: 0 0 3px;
   height: 18px;
   border-radius: 2px;
-  background: var(--color-primary, #246fee);
+  background: var(--kit-color-primary, #246fee);
 }
 .kit-tree-table__tree-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
 }
 .kit-tree-table__resizer {
   position: relative;
@@ -142,12 +174,13 @@
   font-weight: 700;
 }
 .kit-tree-table__resizer:focus-visible {
-  outline: 2px solid var(--color-focus, #246fee);
+  outline: 2px solid var(--kit-color-focus, #246fee);
   outline-offset: 2px;
 }
 .kit-tree-table__content > .kit-table {
   flex: 1 1 auto;
   min-height: 0;
+  overflow: auto;
 }
 .kit-tree-table__content .ant-table-container {
   border-inline-color: #d7dfeb;
@@ -158,36 +191,12 @@
   border-inline-end: 1px solid #dbe3ee;
   border-bottom: 1px solid #dbe3ee;
 }
-.kit-tree-table__content .kit-table .ant-table-content,
-.kit-tree-table__content .kit-table .ant-table-body {
-  overflow-x: scroll !important;
-  overflow-y: scroll !important;
-  scrollbar-width: auto;
-  scrollbar-color: #718fbe #e7edf7;
-}
-.kit-tree-table__content .kit-table .ant-table-content::-webkit-scrollbar,
-.kit-tree-table__content .kit-table .ant-table-body::-webkit-scrollbar {
-  width: 14px;
-  height: 14px;
-}
-.kit-tree-table__content .kit-table .ant-table-content::-webkit-scrollbar-thumb,
-.kit-tree-table__content .kit-table .ant-table-body::-webkit-scrollbar-thumb {
-  border: 2px solid #e7edf7;
-  border-radius: 8px;
-  background: #718fbe;
-}
-.kit-tree-table__content .kit-table .ant-table-content::-webkit-scrollbar-track,
-.kit-tree-table__content .kit-table .ant-table-body::-webkit-scrollbar-track,
-.kit-tree-table__content .kit-table .ant-table-content::-webkit-scrollbar-corner,
-.kit-tree-table__content .kit-table .ant-table-body::-webkit-scrollbar-corner {
-  background: #e7edf7;
-}
 .kit-tree-select {
   width: 100%;
   min-width: 120px;
 }
 .kit-file-hint {
-  color: var(--color-text-muted, #666);
+  color: var(--kit-color-text-muted, #666);
   font-size: 12px;
   margin: 8px 0 !important;
 }
@@ -200,7 +209,7 @@
 }
 .fs-editor .ant-modal-header {
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--color-border-soft, #e7ebf0);
+  border-bottom: 1px solid var(--kit-color-border-soft, #e7ebf0);
 }
 .kit-modal-form + .ant-alert {
   margin-top: 12px;
@@ -259,24 +268,6 @@
 .kit-toolbar-actions {
   flex-shrink: 0;
 }
-.kit-lab-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-.kit-lab-card {
-  border: 1px solid var(--color-border-soft, #e7ebf0);
-  padding: 20px;
-  border-radius: var(--radius-card, 16px);
-  min-width: 0;
-  background: var(--color-surface, #fff);
-  box-shadow: var(--shadow-card, 0 2px 10px rgb(33 57 88 / 5%));
-}
-.kit-lab-card h2 {
-  margin-bottom: 16px;
-  font-size: 16px;
-  font-weight: 600;
-}
 @media (max-width: 760px) {
   .kit-tree-table {
     display: flex;
@@ -287,7 +278,7 @@
   }
   .kit-tree-table__tree {
     padding: 14px 14px 0;
-    border-bottom: 1px solid var(--color-border-soft, #e7ebf0);
+    border-bottom: 1px solid var(--kit-color-border-soft, #e7ebf0);
   }
   .kit-tree-table__tree-header {
     margin-bottom: 0;
@@ -311,8 +302,5 @@
     flex-wrap: wrap;
     gap: 4px;
     justify-content: flex-end;
-  }
-  .kit-lab-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -12,18 +12,21 @@ function source(path) {
 }
 
 const { name: packageName, exports: packageExports } = JSON.parse(source('package.json'));
-const groups = [
-  ['公共组件与调用方法', 'components'],
-  ['状态方法', 'hooks'],
-  ['公共 API', 'api'],
-  ['公共方法', 'utils'],
-  ['验证规则', 'validators'],
-  ['主题方法', 'theme'],
-  ['图片与图标 URL', 'assets'],
-];
-const typedEntries = Object.entries(packageExports).filter(
-  ([, entry]) => typeof entry === 'object',
-);
+const sectionTitles = {
+  './components': '公共组件与调用方法',
+  './hooks': '状态方法',
+  './api': '公共 API',
+  './utils': '公共方法',
+  './validators': '验证规则',
+  './theme': '主题方法',
+  './assets': '图片与图标 URL',
+  './vite': 'Vite 源码链接配置',
+};
+const typedEntries = Object.entries(packageExports).filter(([subpath, entry]) => {
+  if (typeof entry === 'object') return true;
+  if (/\.[cm]?js$/.test(entry)) throw new Error(`${subpath} 缺少公开类型入口`);
+  return false;
+});
 const readExports = createExportReader([
   join(workspace, 'src/utils/index.js'),
   ...typedEntries.flatMap(([, entry]) => [
@@ -63,12 +66,14 @@ const lines = [
   '',
   '<!-- 由 frontend-workspace/scripts/sync-skill.mjs 生成；请修改实际源码，再运行 npm run sync:skill。 -->',
   '',
-  `源码链接入口：\`${packageName}\`。在应用入口单独导入 \`${packageName}/style.css\`。组件细节以真实源码和 API 文档为准。`,
+  `源码包 \`${packageName}\`。在应用入口导入 \`${packageName}/style.css\`。如需 Ant 全局 reset，先导入 \`ant-design-vue/dist/reset.css\`。组件细节见源码和 API 文档。`,
   '',
 ];
-for (const [title, subpath] of groups) {
-  const path = packageExports[`./${subpath}`].default.replace(/^\.\//, '');
-  const importPath = `${packageName}/${subpath}`;
+for (const [subpath, entry] of typedEntries) {
+  if (subpath === '.') continue;
+  const importPath = packageName + subpath.slice(1);
+  const title = sectionTitles[subpath] ?? importPath;
+  const path = entry.default.replace(/^\.\//, '');
   const names = namedExports(path);
   if (!names.length) throw new Error(`${path} 没有发现公开导出`);
   lines.push(`## ${title}`, '', `导入路径：\`${importPath}\`；导出源码：共享包 \`${path}\`。`, '');

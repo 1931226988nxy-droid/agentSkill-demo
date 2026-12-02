@@ -1,4 +1,4 @@
-# frontend-kit/utils 0.2.0
+# frontend-kit/utils
 
 不依赖 Vue 或 Ant。ESM 命名导出，浏览器下载相关函数仅调用时访问 DOM。
 

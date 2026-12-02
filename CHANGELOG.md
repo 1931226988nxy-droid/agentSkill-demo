@@ -6,9 +6,16 @@
 
 ### 不兼容变更
 
-- 源码包更名为 `frontend-kit`，版本升至 `0.2.0`。原 `@jcc/shared` 的组件与相关类型改用 `Kit` 前缀，原 `.jcc-*` 样式类改为 `.kit-*`。Vite 配置方法改为 `kitLiveViteConfig`。原有项目需要重新建立源码链接，并更新导入、模板与样式覆盖。详见[迁移步骤](使用说明.md#已接入项目迁移到-frontend-kit)。
+- `0.3.0` 从公共入口移除 `KitAppShell` 和 `KitAppShellProps`。已有项目将布局放入自己的组件目录，可参考[预览外壳](frontend-workspace/playground/PreviewAppShell.vue)。菜单、权限、顶栏和页签由应用维护。
+- 公共 CSS 变量统一加 `kit-` 前缀，例如将 `--color-primary` 改为 `--kit-color-primary`。顶栏渐变、侧栏尺寸和页面间距归入预览。依赖满屏布局的应用需自行设置页面高度和背景。详见[主题迁移说明](frontend-workspace/docs/theme.md)。
+
+- 源码包定名为 `frontend-kit`，版本升至 `0.2.0`。公共组件及其类型统一使用 `Kit` 前缀，样式类使用 `.kit-*` 前缀，Vite 配置入口为 `frontend-kit/vite` 的 `kitLiveViteConfig`。见[接入说明](使用说明.md#接入其他前端项目)。
 
 ### 新增
+
+- `KitTable` 可通过 `request` 加载数据，通过 `filterRow` 筛选本地数组。新增操作、查询和分页插槽，单元格可以读取跨页序号 `rowNumber`。表格和附件表格都可通过组件 ref 的 `onSearch()` 提交当前条件，或用 `getData()` 恢复当前 `initialQuery` 并回到第一页。附件表格继续支持 `keyword/search` 搜索插槽写法。
+
+- `KitTableUpload` 和 `KitImageUpload` 支持文件预览回调、保留后缀的重命名、零字节拦截和自定义图标。表格基于 `KitTable`，支持跨页勾选、批量删除以及独立的搜索、分页插槽。
 
 - 可直接运行的组件预览入口。
 - 公共 API 类型声明与消费方类型检查。
@@ -18,6 +25,10 @@
 
 ### 修复
 
+- 保留回显附件的元数据，锁定校验与保存中的表单，保留请求期间异步回填的新值。弹窗支持 VNode 与渲染函数标题，保留调用方的浮层样式类。
+- 清空树搜索时恢复展开状态，树表对宽度约束变化重新计算。独立分页器透传原生插槽，客户端空表隐藏分页。面板可独立显示操作区。
+
+- skill 清单按包的公开 JS 子路径生成，补上 `frontend-kit/vite` 的 `kitLiveViteConfig`。接入说明统一了样式导入顺序，并列明 `KitProvider.size` 的可选值。
 - 补全跨平台原生依赖锁定，Vite 源码链接保留业务项目的工作区访问范围。
 - 修复 13 个公共组件实例的 props 类型，消费方可检查必填属性和事件参数。
 - 客户端表格在完整数据集上排序、筛选，再按当前页展示。

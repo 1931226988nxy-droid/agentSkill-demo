@@ -69,6 +69,7 @@ export function filterTree(nodes, keyword, { labelKey = 'title', childrenKey = '
   return result;
 }
 
+/** 按先父后子的顺序收集所有节点的 key。 */
 export function getTreeKeys(nodes) {
   const keys = [];
   for (const node of nodes || []) {
@@ -78,6 +79,7 @@ export function getTreeKeys(nodes) {
   return keys;
 }
 
+/** 深度优先查找指定字段与目标值相等的第一个节点。 */
 export function findTreeNode(nodes, value, valueKey = 'key') {
   for (const node of nodes || []) {
     if (node[valueKey] === value) return node;

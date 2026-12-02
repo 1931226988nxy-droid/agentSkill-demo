@@ -71,6 +71,18 @@ test('窄屏分类可收起，内容不溢出视口', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(640);
 });
 
+test('窄屏展开长分类树时可滚动树区域', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  const pane = page.locator('.kit-tree-table__tree-body');
+  // 换成与长分类列表等高的内容，验证分栏插槽的滚动行为。
+  await pane.locator('.kit-tree').evaluate((tree) => {
+    tree.style.minHeight = '700px';
+  });
+  await pane.hover();
+  await page.mouse.wheel(0, 280);
+  await expect.poll(() => pane.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+});
+
 test('默认树表与空状态 @visual', async ({ page }) => {
   await expect(page.locator('.kit-tree-table')).toHaveScreenshot('tree-table.png');
   await page.getByLabel('资源名称', { exact: true }).fill('不存在');

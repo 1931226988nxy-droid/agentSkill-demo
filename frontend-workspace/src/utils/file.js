@@ -1,5 +1,6 @@
 /**
- * 前端体验校验；服务端仍应核验大小、实际文件内容与访问权限。
+ * 按大小上限和 accept 中的扩展名、MIME 类型或通配符校验文件，返回校验结果与提示。
+ * 服务端仍需核验实际内容、大小和访问权限。
  * @param {Pick<File, 'name' | 'type' | 'size'>} file
  * @param {{accept?: string, maxSizeMB?: number}} [options]
  * @returns {{valid: boolean, error: string}}

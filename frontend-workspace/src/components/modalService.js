@@ -3,20 +3,23 @@ import { hasInjectionContext, inject } from 'vue';
 const hosts = new Set();
 export const modalScopeKey = Symbol('kit-modal-scope');
 
+/** 为一个 KitProvider 创建独立的弹窗宿主引用。 */
 export function createModalScope() {
   return { host: null };
 }
 
-// 弹窗挂在 KitProvider 内，动态内容才能继承应用的注入、主题和语言环境。
+// 注册 Provider 内的弹窗宿主，并返回卸载时使用的注销函数。
 export function registerModalHost(host, scope) {
   scope.host = host;
   hosts.add(host);
+  // 卸载时撤销宿主注册，同时清除所属作用域的引用。
   return () => {
     hosts.delete(host);
     scope.host = null;
   };
 }
 
+// 检查内容组件和宿主是否可用，再交由该宿主打开弹窗。
 function openInHost(host, options) {
   if (!options?.component) throw new TypeError('openModal 需要 component 内容组件');
   if (!host) throw new Error('openModal 需要在已挂载的 KitProvider 下使用');
@@ -34,7 +37,7 @@ export function useModal() {
 }
 
 /**
- * 在已挂载的 KitProvider 中打开内容组件。
+ * 在当前注入的 KitProvider 中打开内容组件。脱离注入上下文时，需有唯一的已注册宿主。
  * props、on、slots 属于内容组件；modalProps 属于 Ant Modal。
  * @template {import('vue').Component} C
  * @param {import('../../types/components.js').OpenModalOptions<C>} options

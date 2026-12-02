@@ -10,7 +10,17 @@ import { cloneQuery } from '../utils/index.js';
  * @param {import('../../types/hooks.js').TableQueryOptions<T, F>} options
  * @returns {import('../../types/hooks.js').TableQuery<T, F>}
  */
-export function useTableQuery({ fetcher, initialFilters = {}, pageSize = 20 } = {}) {
+export function useTableQuery(options) {
+  return createTableQuery(options).query;
+}
+
+// 创建分页查询状态和操作方法，另提供 cancelRequest 供表格切换数据源时中止请求。
+export function createTableQuery({
+  fetcher,
+  initialFilters = {},
+  pageSize = 20,
+  onPageClamp,
+} = {}) {
   if (typeof fetcher !== 'function') throw new Error('useTableQuery 需要 fetcher');
   const filters = reactive(cloneQuery(initialFilters));
   const applied = ref(cloneQuery(initialFilters));
@@ -23,6 +33,7 @@ export function useTableQuery({ fetcher, initialFilters = {}, pageSize = 20 } = 
   let controller,
     sequence = 0,
     disposed = false;
+  // 用已提交的条件加载当前页，页码超过最新总页数时改查最后一页。
   async function refresh() {
     if (disposed) return;
     // 即使 fetcher 忽略 AbortSignal，也只允许最后一次请求写入状态。
@@ -45,6 +56,7 @@ export function useTableQuery({ fetcher, initialFilters = {}, pageSize = 20 } = 
       if (page.value > lastPage) {
         // 删除最后一页数据后回退到有效页，再读取该页内容。
         page.value = lastPage;
+        onPageClamp?.(lastPage);
         return refresh();
       }
       items.value = result.items;
@@ -56,16 +68,19 @@ export function useTableQuery({ fetcher, initialFilters = {}, pageSize = 20 } = 
       if (id === sequence && !disposed) loading.value = false;
     }
   }
+  // 保存筛选草稿的快照，从第一页查询。
   function search() {
     applied.value = cloneQuery(toRaw(filters));
     page.value = 1;
     return refresh();
   }
+  // 删除后来添加的筛选字段，恢复初始条件后重新查询。
   function reset() {
     Object.keys(filters).forEach((key) => delete filters[key]);
     Object.assign(filters, cloneQuery(initialFilters));
     return search();
   }
+  // 用已提交的条件翻页。每页条数变化时回到第一页。
   function changePage({ page: next, pageSize: nextSize }) {
     if (!Number.isInteger(next) || next < 1 || !Number.isInteger(nextSize) || nextSize < 1)
       throw new Error('页码和页容量必须为正整数');
@@ -73,14 +88,19 @@ export function useTableQuery({ fetcher, initialFilters = {}, pageSize = 20 } = 
     size.value = nextSize;
     return refresh();
   }
-  function dispose() {
-    disposed = true;
+  // 中止当前请求并使其迟到的结果失效，之后仍可发起查询。
+  function cancelRequest() {
     sequence += 1;
     controller?.abort();
     loading.value = false;
   }
+  // 停止当前请求，并禁止此查询实例继续加载数据。
+  function dispose() {
+    disposed = true;
+    cancelRequest();
+  }
   if (getCurrentScope()) onScopeDispose(dispose);
-  return {
+  const query = {
     filters,
     applied,
     page,
@@ -95,4 +115,5 @@ export function useTableQuery({ fetcher, initialFilters = {}, pageSize = 20 } = 
     changePage,
     dispose,
   };
+  return { query, cancelRequest };
 }
