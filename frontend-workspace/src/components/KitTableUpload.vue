@@ -19,6 +19,7 @@
       <template #actions="scope">
         <div class="kit-table-upload__toolbar">
           <Upload
+            :id="fieldId"
             :accept="accept"
             :multiple="multiple"
             :disabled="disabled"
@@ -195,6 +196,8 @@ const documentIcons = {
 };
 
 const {
+  disabled,
+  fieldId,
   files,
   addFile,
   removeFiles,
@@ -288,6 +291,7 @@ const selection = computed(() => ({
   selectedRowKeys: selectedKeys.value,
   preserveSelectedRowKeys: true,
   columnWidth: 42,
+  getCheckboxProps: () => ({ disabled: disabled.value }),
   onChange: (keys) => {
     selectedKeys.value = keys;
   },

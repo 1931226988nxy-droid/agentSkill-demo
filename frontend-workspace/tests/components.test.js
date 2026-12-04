@@ -145,13 +145,19 @@ describe('分页和表格组合', () => {
     await wrapper.get('.ant-pagination-next button').trigger('click');
     expect(cells()).toEqual([3, 4]);
     expect(wrapper.emitted('change')).toHaveLength(1);
+    expect(wrapper.emitted('change')[0][3].currentDataSource.map((row) => row.id)).toEqual([
+      1, 2, 3, 4,
+    ]);
     await wrapper.get('.ant-table-filter-trigger').trigger('click');
     await flushPromises();
     document.querySelector('.select-odd').click();
     await flushPromises();
     expect(cells()).toEqual([1, 3]);
     expect(wrapper.findComponent(Pagination).props('total')).toBe(2);
-    expect(wrapper.emitted('change').at(-1)[3].action).toBe('filter');
+    expect(wrapper.emitted('change').at(-1)[3]).toMatchObject({
+      action: 'filter',
+      currentDataSource: [{ id: 1 }, { id: 3 }],
+    });
     expect(wrapper.emitted('page-change')).toEqual([
       [{ page: 2, pageSize: 2 }],
       [{ page: 1, pageSize: 2 }],

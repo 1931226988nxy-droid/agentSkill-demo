@@ -2,7 +2,8 @@
   <KitModal
     v-bind="$attrs"
     :open="open"
-    v-model:fullscreen="fullscreen"
+    :fullscreen="props.fullscreen ?? localFullscreen"
+    @update:fullscreen="setFullscreen"
     :title="title"
     :width="width"
     :confirm-loading="loading"
@@ -16,6 +17,7 @@
     @cancel="cancel"
   >
     <Form
+      :key="session"
       ref="formRef"
       :model="model"
       :rules="rules"
@@ -40,7 +42,7 @@
 </template>
 
 <script setup>
-import { nextTick, reactive, ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { Alert, Button, Form, Space } from 'ant-design-vue';
 import { cloneQuery } from '../utils/index.js';
 import { useAsyncTask } from '../hooks/index.js';
@@ -50,6 +52,8 @@ import KitModal from './KitModal.vue';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   open: Boolean,
+  recordKey: [String, Number],
+  fullscreen: { type: Boolean, default: undefined },
   title: { type: String, default: '编辑' },
   wrapClassName: { type: String, default: '' },
   initialValues: { type: Object, default: () => ({}) },
@@ -57,32 +61,37 @@ const props = defineProps({
   submit: { type: Function, required: true },
   width: { type: [Number, String], default: 'var(--kit-modal-width, 560px)' },
 });
-const emit = defineEmits(['update:open', 'saved', 'cancel', 'error']);
+const emit = defineEmits(['update:open', 'update:fullscreen', 'saved', 'cancel', 'error']);
 
-const model = reactive({}),
+const model = ref({}),
   formRef = ref(),
   discardOpen = ref(false),
-  fullscreen = ref(false);
+  localFullscreen = ref(false);
+function setFullscreen(value) {
+  if (props.fullscreen === undefined) localFullscreen.value = value;
+  emit('update:fullscreen', value);
+}
 let baseline = '';
-// 外部关闭或重新打开都会换一个会话，旧提交返回时不能修改当前表单。
-let session = 0;
+let sessionSubmit;
+const session = ref(0);
 // 校验草稿后提交值的快照，供 saved 事件和关闭前的修改检测共用。
 const {
   run,
   loading,
   error,
   cancel: cancelTask,
-} = useAsyncTask(async ({ signal }) => {
+} = useAsyncTask(async ({ signal }, submit) => {
+  const submitted = JSON.stringify(model.value);
   try {
     await formRef.value.validate();
   } catch {
     // 校验反馈由 Form.Item 展示。
     return;
   }
-  if (signal.aborted) return;
-  const submitted = JSON.stringify(model);
+  // 自定义字段可在异步校验期间回填，改动后的草稿须由下一次保存重新校验。
+  if (signal.aborted || JSON.stringify(model.value) !== submitted) return;
   const values = JSON.parse(submitted);
-  const result = await props.submit(values, { signal });
+  const result = await submit(values, { signal });
   return { result, values, submitted };
 });
 
@@ -97,7 +106,7 @@ function close() {
 function cancel() {
   // 提交期间禁止关闭；仅在内容发生变化时提示放弃修改。
   if (loading.value) return;
-  if (JSON.stringify(model) !== baseline) discardOpen.value = true;
+  if (JSON.stringify(model.value) !== baseline) discardOpen.value = true;
   else close();
 }
 
@@ -105,40 +114,37 @@ function cancel() {
 async function save() {
   if (loading.value || !props.open) return;
   discardOpen.value = false;
-  const currentSession = session;
+  const currentSession = session.value;
   try {
-    const saved = await run();
-    if (!saved || currentSession !== session || !props.open) return;
+    const saved = await run(sessionSubmit);
+    if (!saved || currentSession !== session.value || !props.open) return;
     baseline = saved.submitted;
     emit('saved', saved.result, saved.values);
-    // 自定义控件的异步回填也可能在请求期间改变模型，保留尚未提交的内容。
-    if (JSON.stringify(model) === baseline) emit('update:open', false);
+    // saved 回调可立即切换到下一条记录，自定义控件也可能在请求期间回填草稿。
+    await nextTick();
+    if (currentSession === session.value && props.open && JSON.stringify(model.value) === baseline)
+      emit('update:open', false);
   } catch (cause) {
-    if (currentSession === session && props.open && cause.name !== 'AbortError')
+    if (currentSession === session.value && props.open && cause?.name !== 'AbortError')
       emit('error', cause);
   }
 }
 
-// 每次打开时复制初始值，避免直接修改调用方的数据，并重置脏值基线。
+// 父组件更新完同批 props 后，一起绑定草稿和保存函数。旧字段的异步回填只能改到旧草稿。
 watch(
-  () => props.open,
-  async (open) => {
-    const currentSession = ++session;
+  [() => props.open, () => props.recordKey],
+  ([open], [wasOpen]) => {
     cancelTask();
     error.value = null;
     discardOpen.value = false;
     if (!open) return;
-    // 同一次父组件更新中，open 可能早于 initialValues 写入 props。
-    await nextTick();
-    if (currentSession !== session || !props.open) return;
-    Object.keys(model).forEach((key) => delete model[key]);
-    Object.assign(model, cloneQuery(props.initialValues));
-    baseline = JSON.stringify(model);
-    fullscreen.value = false;
-    await nextTick();
-    if (currentSession === session && props.open) formRef.value?.clearValidate();
+    session.value++;
+    model.value = cloneQuery(props.initialValues);
+    sessionSubmit = props.submit;
+    baseline = JSON.stringify(model.value);
+    if (!wasOpen) localFullscreen.value = false;
   },
-  { immediate: true, flush: 'sync' },
+  { immediate: true },
 );
 
 // 父组件可通过模板 ref 访问 Ant Form 实例和当前草稿。

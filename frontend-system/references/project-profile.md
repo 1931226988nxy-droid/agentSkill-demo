@@ -3,8 +3,8 @@
 | 项目 | 当前值 | 适配方式 |
 |---|---|---|
 | 技术栈 | Vue 3 + Ant Design Vue 4.x + JavaScript | `<script setup>`，不默认引入 TS |
-| 公共库源码入口 | frontend-kit 0.3.0 | 包根目录为 frontend-workspace；本机项目用 npm link |
-| 公共组件 | frontend-kit/components | 14 个组件及 `openModal`、`useModal` 方法 |
+| 公共库源码入口 | 见 `frontend-workspace/package.json` 的 `version` | 包根目录为 frontend-workspace；本机项目用 npm link |
+| 公共组件 | frontend-kit/components | 实际导出见[公共库导出清单](library-catalog.md) |
 | 状态、API、方法、规则、素材 | frontend-kit/hooks、api、utils、validators、assets | 以自动生成的导出清单为准 |
 | 主题 | frontend-kit/style.css、theme | 包含统一样式和 Ant Token 映射 |
 | 工程根目录 | frontend-workspace | 链接后从项目依赖解析位置确认 |

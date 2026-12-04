@@ -1,5 +1,6 @@
 <template>
   <div class="kit-table">
+    <LocalBreakpoints v-if="local && canObserveScreens && hasResponsiveColumn(columns)" />
     <div v-if="$slots.actions || $slots.search" class="kit-table__toolbar">
       <div v-if="$slots.actions" class="kit-table__actions">
         <slot name="actions" :form="form" :on-search="onSearch" :get-data="getData" />
@@ -27,7 +28,7 @@
     <Table
       ref="tableRef"
       v-bind="{ size: 'small', bordered: true, ...$attrs }"
-      :columns="columns"
+      :columns="local ? localTable.columns : columns"
       :data-source="rows"
       :row-key="rowKey"
       :pagination="clientPagination"
@@ -68,8 +69,18 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUpdate, onMounted, ref, shallowRef, toRaw, useSlots, watch } from 'vue';
-import { Alert, Button, Empty, Form, Table } from 'ant-design-vue';
+import {
+  computed,
+  onBeforeUnmount,
+  onBeforeUpdate,
+  onMounted,
+  ref,
+  shallowRef,
+  toRaw,
+  useSlots,
+  watch,
+} from 'vue';
+import { Alert, Button, Empty, Form, Grid, Table } from 'ant-design-vue';
 import KitPagination from './KitPagination.vue';
 import { createTableQuery } from '../hooks/useTableQuery.js';
 import { cloneQuery } from '../utils/index.js';
@@ -82,6 +93,7 @@ const props = defineProps({
   dataSource: { type: Array, default: () => [] },
   rowKey: { type: [String, Function], default: 'id' },
   request: Function,
+  requestKey: [String, Number],
   initialQuery: { type: Object, default: () => ({}) },
   filterRow: Function,
   page: { type: Number, default: 1 },
@@ -122,7 +134,25 @@ const { query, cancelRequest } = createTableQuery({
 const { filters: form, applied, page, pageSize, items, loading, error } = query;
 page.value = props.page;
 let hadSearch = Boolean(slots.search);
-// Ant 在全量数据上排序、筛选后切页；公共分页器使用相同的列筛选条件计算总数。
+const screens = shallowRef({});
+const canObserveScreens = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+function hasResponsiveColumn(columns) {
+  return columns.some(
+    (column) => column.responsive || (column.children && hasResponsiveColumn(column.children)),
+  );
+}
+// 断点订阅只在本地表格实际使用响应式列期间存在；卸载时由 Ant composable 释放。
+const LocalBreakpoints = {
+  setup() {
+    watch(Grid.useBreakpoint(), (value) => {
+      screens.value = value;
+    });
+    onBeforeUnmount(() => {
+      screens.value = {};
+    });
+    return () => null;
+  },
+};
 const columnFilters = shallowRef({});
 
 // 搜索插槽编辑 form 草稿。提交后保存条件快照，后续翻页和重试沿用这份快照。
@@ -149,39 +179,61 @@ function retry() {
   emit('retry');
 }
 
-// 递归遍历分组列，为本地分页生成行筛选函数。
-// 列筛选按受控值、用户已选值、默认值的顺序取值。同列多选时命中一项即可。
-function collectPredicates(columns, parent = '') {
+// 用同一组可见列和选中值配置 Ant 表格及外部分页器。隐藏分组也会隐藏其子列的筛选。
+const localTable = computed(() => {
   const predicates = [];
-  columns.forEach((column, index) => {
-    const position = parent ? parent + '-' + index : String(index);
-    if (column.children) predicates.push(...collectPredicates(column.children, position));
-    if (!column.onFilter) return;
-    const key =
-      column.key ??
-      (Array.isArray(column.dataIndex) ? column.dataIndex.join('.') : column.dataIndex) ??
-      position;
-    const keys =
-      'filteredValue' in column
-        ? column.filteredValue
-        : key in columnFilters.value
-          ? columnFilters.value[key]
-          : column.defaultFilteredValue;
-    if (!keys?.length) return;
-    const values = new Map();
-    // 递归索引嵌套选项，用字符串键找回 onFilter 需要的原始值和类型。
-    function collectOptions(options) {
-      for (const option of options || []) {
-        values.set(String(option.value), option.value);
-        if (option.children) collectOptions(option.children);
+  function prepare(columns, parent = '') {
+    const visible = [];
+    columns.forEach((column, index) => {
+      if (column.responsive && !column.responsive.some((size) => screens.value[size])) return;
+      const position = parent ? parent + '-' + index : String(index);
+      const next = { ...column };
+      if (column.children) {
+        next.children = prepare(column.children, position);
+        if (!next.children.length) return;
       }
-    }
-    collectOptions(column.filters);
-    const selected = keys.map((key) => (values.has(String(key)) ? values.get(String(key)) : key));
-    predicates.push((row) => selected.some((value) => column.onFilter(value, row)));
-  });
-  return predicates;
-}
+      if (
+        column.onFilter ||
+        column.filters ||
+        column.filterDropdown ||
+        column.customFilterDropdown ||
+        column.slots?.filterDropdown
+      ) {
+        const key =
+          column.key ??
+          (Array.isArray(column.dataIndex) ? column.dataIndex.join('.') : column.dataIndex) ??
+          position;
+        next.key = key;
+        next.filteredValue =
+          ('filteredValue' in column
+            ? column.filteredValue
+            : Object.hasOwn(columnFilters.value, key)
+              ? columnFilters.value[key]
+              : column.defaultFilteredValue) ?? null;
+        if (column.onFilter && next.filteredValue?.length) {
+          const options = new Map();
+          function collectOptions(filters) {
+            for (const option of filters || []) {
+              if (!options.has(String(option.value)))
+                options.set(String(option.value), option.value);
+              if (option.children) collectOptions(option.children);
+            }
+          }
+          collectOptions(column.filters);
+          const custom =
+            column.filterDropdown || column.customFilterDropdown || column.slots?.filterDropdown;
+          const values = next.filteredValue.map(
+            (value) => options.get(String(value)) ?? (custom ? value : String(value)),
+          );
+          predicates.push((row) => values.some((value) => column.onFilter(value, row)));
+        }
+      }
+      visible.push(next);
+    });
+    return visible;
+  }
+  return { columns: prepare(props.columns), predicates };
+});
 
 // 同步新页码并触发分页事件。每页条数变化时回到第一页。
 // 本地模式按筛选后总数限制页码，传入 request 时加载目标页。
@@ -208,7 +260,7 @@ function changePage(value, size = pageSize.value) {
 // 记录 Ant 表格的列筛选并转发排序等变化，翻页由公共分页器处理。
 function tableChange(pager, filters, sorter, extra) {
   if (extra?.action === 'paginate') return;
-  if (extra?.action === 'filter') columnFilters.value = filters;
+  if (extra?.action === 'filter') columnFilters.value = { ...columnFilters.value, ...filters };
   emit('change', pager, filters, sorter, extra);
 }
 
@@ -228,7 +280,7 @@ const rows = computed(() => {
 // 取服务端总数，或在本地统计同时满足搜索条件和列筛选的行数。
 const resultTotal = computed(() => {
   if (!local.value) return props.request ? query.total.value : props.total;
-  const predicates = collectPredicates(props.columns);
+  const { predicates } = localTable.value;
   return predicates.length
     ? rows.value.filter((row) => predicates.every((test) => test(row))).length
     : rows.value.length;
@@ -252,33 +304,40 @@ const clientPagination = computed(() =>
 );
 const visibleError = computed(() => (props.request ? error.value : props.error));
 
-// 开始由表格取数时重置查询。切到外部供数时取消在途请求。
+// 同一轮更新只请求一次。切换数据源总是按新的页容量从第一页加载。
 watch(
-  () => Boolean(props.request),
-  (enabled) => {
-    if (enabled) getData();
-    else cancelRequest();
+  [() => Boolean(props.request), () => props.requestKey, () => props.page, () => props.pageSize],
+  ([enabled, key, current, size], [wasEnabled, previousKey, previous, previousSize]) => {
+    const nextSize = size === previousSize ? pageSize.value : (size ?? props.defaultPageSize);
+    if (key !== previousKey || (enabled && !wasEnabled)) {
+      items.value = [];
+      query.total.value = 0;
+    }
+    if (enabled && (!wasEnabled || key !== previousKey)) {
+      if (current !== previous) page.value = current;
+      pageSize.value = nextSize;
+      getData();
+      return;
+    }
+    if (wasEnabled && !enabled) cancelRequest();
+    let next = page.value;
+    if (current !== previous) next = current;
+    else if (nextSize !== pageSize.value) next = 1;
+    if (next === page.value && nextSize === pageSize.value) return;
+    page.value = next;
+    pageSize.value = nextSize;
+    if (next !== current && size !== previousSize) emit('update:page', next);
+    if (props.request) query.refresh();
   },
 );
-// 将外部页码和页容量同步到查询状态。仅变更页容量时回到第一页。
-watch([() => props.page, () => props.pageSize], ([current, size], [previous, previousSize]) => {
-  const nextSize = size === previousSize ? pageSize.value : (size ?? props.defaultPageSize);
-  let next = page.value;
-  if (current !== previous) next = current;
-  else if (nextSize !== pageSize.value) next = 1;
-  if (next === page.value && nextSize === pageSize.value) return;
-  page.value = next;
-  pageSize.value = nextSize;
-  if (next !== current && size !== previousSize) emit('update:page', next);
-  if (props.request) query.refresh();
-});
-// 本地数据或筛选结果减少时，把已越界的页码收回到最后一页。
+// 外部页码、数据或筛选改变时，让本地分页器和表格始终使用同一有效页码。
 watch(
-  [local, resultTotal, pageSize, () => props.pagination],
+  [local, resultTotal, page, pageSize, () => props.pagination],
   () => {
-    if (local.value && props.pagination && (page.value - 1) * pageSize.value >= resultTotal.value) {
-      changePage(Math.max(1, Math.ceil(resultTotal.value / pageSize.value)));
-    }
+    if (!local.value || !props.pagination) return;
+    const lastPage = Math.max(1, Math.ceil(resultTotal.value / pageSize.value));
+    const current = Number.isFinite(page.value) ? Math.trunc(page.value) : 1;
+    changePage(Math.max(1, Math.min(current, lastPage)));
   },
   { immediate: true },
 );

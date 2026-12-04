@@ -1,5 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import { Upload } from 'ant-design-vue';
+import { Form, Upload } from 'ant-design-vue';
+import { useInjectDisabled } from 'ant-design-vue/es/config-provider/DisabledContext.js';
+import { useInjectDisabled as useCommonJsDisabled } from 'ant-design-vue/lib/config-provider/DisabledContext.js';
 import { validateFile } from '../../utils/file.js';
 
 export const collectionProps = {
@@ -8,7 +10,7 @@ export const collectionProps = {
   accept: { type: String, default: '' },
   maxSizeMb: { type: Number, default: 10 },
   multiple: { type: Boolean, default: true },
-  disabled: Boolean,
+  disabled: { type: Boolean, default: undefined },
   actionLabels: { type: Object, default: () => ({}) },
 };
 export const collectionEmits = ['update:fileList', 'preview', 'success', 'error'];
@@ -23,6 +25,11 @@ let sequence = 0;
 /** 为表格和图片上传共用附件列表、上传请求、重命名及预览事件。 */
 export function useUploadCollection(props, emit) {
   // 一次多选可在父组件渲染前连续触发多次更新，始终从最新列表合并。
+  const formItem = Form.useInjectFormItemContext();
+  const parentDisabled = useInjectDisabled();
+  // Ant 的 ESM 和 CommonJS 入口各自创建注入键，浏览器和 SSR 可解析到不同的入口。
+  const commonJsDisabled = useCommonJsDisabled();
+  const disabled = computed(() => props.disabled ?? parentDisabled.value ?? commonJsDisabled.value);
   const files = shallowRef(props.fileList);
   const pending = new Map();
   const editingUid = ref(null);
@@ -34,9 +41,10 @@ export function useUploadCollection(props, emit) {
   const seenBatches = new WeakSet();
 
   // 同步本地附件列表，并通过 v-model:file-list 通知父组件。
-  function update(next) {
+  function update(next, validate = true) {
     files.value = next;
     emit('update:fileList', next);
+    if (validate) formItem.onFieldChange();
   }
   // 退出重命名并清空草稿。
   function cancelRename() {
@@ -61,7 +69,7 @@ export function useUploadCollection(props, emit) {
   );
   // 批量移除附件，同时中止对应上传并退出已删除项的编辑状态。
   function removeFiles(uids) {
-    if (props.disabled) return;
+    if (disabled.value) return;
     const removed = new Set(uids);
     for (const uid of removed) abort(uid);
     if (removed.has(editingUid.value)) cancelRename();
@@ -69,14 +77,14 @@ export function useUploadCollection(props, emit) {
   }
   // 开始重命名，只把文件名中可编辑的部分放入输入框。
   function startRename(file) {
-    if (props.disabled) return;
+    if (disabled.value) return;
     editingUid.value = file.uid;
     draftName.value = file.name.slice(0, file.name.length - suffix.value.length);
   }
   // 校验新文件名并保留原后缀。无后缀的文件也保持原样，校验失败时继续编辑。
   function saveRename() {
     const file = editingFile.value;
-    if (props.disabled || !file) return false;
+    if (disabled.value || !file) return false;
     const base = draftName.value.trim();
     if (!base || /^\.+$/.test(base) || /[\\/\u0000-\u001f]/.test(base)) {
       errorMessage.value = '请输入有效的文件名称，不能包含路径分隔符。';
@@ -107,8 +115,11 @@ export function useUploadCollection(props, emit) {
     emit('error', cause, file);
   }
   // 按 uid 将变更合入最新列表中的附件，保留其他字段。
-  function patch(uid, values) {
-    update(files.value.map((entry) => (entry.uid === uid ? { ...entry, ...values } : entry)));
+  function patch(uid, values, validate = true) {
+    update(
+      files.value.map((entry) => (entry.uid === uid ? { ...entry, ...values } : entry)),
+      validate,
+    );
   }
   // 调用上传适配器，写回进度、结果或错误。移除或卸载后忽略请求结果。
   async function send(file, uid, controller) {
@@ -119,7 +130,7 @@ export function useUploadCollection(props, emit) {
         // 仅接受当前请求的有限数值进度，并限制在 0～100 之间。
         onProgress(percent) {
           if (pending.get(uid) === controller && Number.isFinite(percent))
-            patch(uid, { percent: Math.max(0, Math.min(100, percent)) });
+            patch(uid, { percent: Math.max(0, Math.min(100, percent)) }, false);
         },
       });
       if (signal.aborted) return;
@@ -141,7 +152,7 @@ export function useUploadCollection(props, emit) {
   // 每批文件只清除一次旧错误，以保留同一批次中已出现的校验提示。
   function addFile(file, batch) {
     // Ant 只负责打开文件选择器。列表及请求由此处统一维护。
-    if (props.disabled) return Upload.LIST_IGNORE;
+    if (disabled.value) return Upload.LIST_IGNORE;
     if (!batch || !seenBatches.has(batch)) errorMessage.value = '';
     if (batch) seenBatches.add(batch);
     try {
@@ -174,6 +185,8 @@ export function useUploadCollection(props, emit) {
     for (const uid of pending.keys()) abort(uid);
   });
   return {
+    disabled,
+    fieldId: formItem.id,
     files,
     addFile,
     removeFiles,

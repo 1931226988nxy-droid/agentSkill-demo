@@ -9,6 +9,7 @@ import type {
 import type {
   ButtonProps,
   ConfigProviderProps,
+  FormInstance,
   FormProps,
   ModalProps,
   PaginationProps,
@@ -19,7 +20,7 @@ import type {
   UploadProps,
 } from 'ant-design-vue';
 import type { AbortContext, ListResult, PageChange } from './hooks.js';
-import type { TreeFieldNames, TreeKey } from './utils.js';
+import type { JsonObjectFields, JsonValue, TreeFieldNames, TreeKey } from './utils.js';
 
 type ContentSlots = Record<string, (props: any) => VNodeChild>;
 // 显式保留实例的 $props，供 openModal 从组件本身推导必填属性和事件。
@@ -119,7 +120,7 @@ export type KitPaginationProps = Omit<
   onChange?: (value: PageChange) => void;
 };
 export const KitPagination: PublicComponent<KitPaginationProps>;
-type TableForm = Record<string, any>;
+type TableForm = Record<string, JsonValue>;
 type TableQueryMethods = {
   onSearch(): Promise<void>;
   getData(): Promise<void>;
@@ -135,11 +136,12 @@ type AntTableSlots = AntTableInstance['$slots'];
 type TableCellScope = Parameters<NonNullable<AntTableSlots['bodyCell']>>[0] & { rowNumber: number };
 export type KitTableProps<
   Row extends object = Record<string, any>,
-  Query extends object = TableForm,
+  Query extends object & JsonObjectFields<Query> = TableForm,
 > = Omit<TableProps<Row>, 'pagination' | 'loading' | 'rowKey'> & {
   rowKey?: string | ((record: Row) => TreeKey);
   initialQuery?: Query;
   request?: (params: TableRequestParams<Query>, context: AbortContext) => Promise<ListResult<Row>>;
+  requestKey?: string | number;
   filterRow?: (record: Row, query: Query) => boolean;
   onSearch?: (params: TableRequestParams<Query>) => void;
   mode?: 'server' | 'client';
@@ -292,6 +294,7 @@ export type KitFormModalProps = Omit<
   'onOk' | 'onCancel' | 'confirmLoading' | 'title'
 > & {
   title?: string;
+  recordKey?: string | number;
   initialValues?: Record<string, any>;
   rules?: FormProps['rules'];
   submit: (values: Record<string, any>, context: AbortContext) => Promise<unknown>;
@@ -301,5 +304,6 @@ export type KitFormModalProps = Omit<
 };
 export const KitFormModal: PublicComponent<
   KitFormModalProps,
-  { default?: (props: { model: Record<string, any>; loading: boolean }) => VNodeChild }
+  { default?: (props: { model: Record<string, any>; loading: boolean }) => VNodeChild },
+  { formRef: FormInstance | null | undefined; model: Record<string, any> }
 >;

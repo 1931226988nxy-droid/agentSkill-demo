@@ -12,6 +12,96 @@ const treeData = [
 ];
 
 describe('树搜索的展开状态', () => {
+  it('搜索无结果后关闭搜索，恢复完整树和先前的勾选', async () => {
+    const wrapper = mount(KitTree, { props: { treeData, checkable: true } });
+    await wrapper.get('.ant-tree-checkbox').trigger('click');
+    await wrapper.get('input').setValue('无匹配');
+    await wrapper.setProps({ searchable: false });
+    expect(wrapper.find('.kit-tree-search').exists()).toBe(false);
+    expect(wrapper.text()).toContain('总部财务');
+    expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(2);
+    expect(wrapper.emitted('search').at(-1)).toEqual(['']);
+  });
+
+  it('搜索中勾选可见子节点保留其他分支的勾选，只把其父节点标成半选', async () => {
+    const wrapper = mount(KitTree, {
+      props: {
+        checkable: true,
+        defaultCheckedKeys: [4],
+        treeData: [
+          {
+            key: 0,
+            title: '总行',
+            children: [
+              { key: 1, title: 'A组' },
+              { key: 2, title: 'B组' },
+            ],
+          },
+          { key: 4, title: '他处' },
+        ],
+      },
+    });
+    await wrapper.get('input').setValue('A组');
+    await wrapper.findAll('.ant-tree-checkbox')[1].trigger('click');
+    const [keys, detail] = wrapper.emitted('check').at(-1);
+    expect(new Set(keys)).toEqual(new Set([1, 4]));
+    expect(detail.halfCheckedKeys).toEqual([0]);
+    await wrapper.get('input').setValue('');
+    expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(2);
+    expect(wrapper.findAll('.ant-tree-checkbox-indeterminate')).toHaveLength(1);
+  });
+  it('严格受控勾选在搜索期间使用父组件的最新值，保留隐藏键和半选键', async () => {
+    const wrapper = mount(KitTree, {
+      props: {
+        treeData,
+        checkable: true,
+        checkStrictly: true,
+        checkedKeys: { checked: [3], halfChecked: [] },
+      },
+    });
+    await wrapper.get('input').setValue('总部财务');
+    await wrapper.setProps({ checkedKeys: { checked: [2], halfChecked: [3] } });
+    await wrapper.findAll('.ant-tree-checkbox')[1].trigger('click');
+    const next = wrapper.emitted('update:checkedKeys').at(-1)[0];
+    expect(new Set(next.checked)).toEqual(new Set([1, 2]));
+    expect(next.halfChecked).toEqual([3]);
+    expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(0);
+    await wrapper.setProps({ checkedKeys: next });
+    await wrapper.get('input').setValue('');
+    expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(2);
+    expect(wrapper.findAll('.ant-tree-checkbox-indeterminate')).toHaveLength(1);
+  });
+
+  it('搜索中调整部分分支只影响可联动的节点，受控模型留给父组件更新', async () => {
+    const wrapper = mount(KitTree, {
+      props: {
+        checkable: true,
+        checkedKeys: [0, 4],
+        treeData: [
+          {
+            key: 0,
+            title: '根',
+            children: [
+              { key: 1, title: 'A' },
+              { key: 2, title: 'B' },
+              { key: 3, title: '不可改', disableCheckbox: true },
+            ],
+          },
+          { key: 4, title: '隐藏' },
+        ],
+      },
+    });
+    await wrapper.get('input').setValue('A');
+    await wrapper.findAll('.ant-tree-checkbox')[1].trigger('click');
+    const [next, info] = wrapper.emitted('check').at(-1);
+    expect(new Set(next)).toEqual(new Set([2, 4]));
+    expect(info.halfCheckedKeys).toEqual([0]);
+    expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(2);
+    await wrapper.setProps({ checkedKeys: next });
+    await wrapper.findAll('.ant-tree-checkbox')[0].trigger('click');
+    expect(new Set(wrapper.emitted('check').at(-1)[0])).toEqual(new Set([0, 1, 2, 4]));
+  });
+
   it('清空搜索后恢复手动展开的分支；随后仍可正常折叠', async () => {
     const wrapper = mount(KitTree, {
       props: { treeData },

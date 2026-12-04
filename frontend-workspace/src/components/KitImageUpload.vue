@@ -2,6 +2,7 @@
   <div class="kit-image-upload">
     <div class="kit-image-upload__toolbar">
       <Upload
+        :id="fieldId"
         :accept="accept"
         :multiple="multiple"
         :disabled="disabled"
@@ -133,6 +134,8 @@ const props = defineProps({
 const emit = defineEmits(collectionEmits);
 
 const {
+  disabled,
+  fieldId,
   files,
   addFile,
   removeFiles,

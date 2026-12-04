@@ -29,7 +29,13 @@ export function formatDate(value, { dateOnly = true, locale = 'zh-CN', timeZone 
 
 /** 深拷贝普通 JSON 查询参数，让后续编辑与已提交的筛选条件彼此独立。 */
 export function cloneQuery(value) {
-  return JSON.parse(JSON.stringify(value));
+  return JSON.parse(
+    JSON.stringify(value, (_key, field) => {
+      if (typeof field === 'number' && !Number.isFinite(field))
+        throw new TypeError('JSON 查询参数中的数值必须有限');
+      return field;
+    }),
+  );
 }
 
 /**

@@ -27,7 +27,7 @@
 - 发布记录使用 SemVer。`0.x` 阶段不兼容变更提升次版本（例如 `0.1.0 → 0.2.0`），兼容新增或修复提升补丁版本；进入 `1.0.0` 后，不兼容提升主版本、兼容新增提升次版本、修复提升补丁版本。
 - 更新 package.json 与锁文件中的包版本，将 Unreleased 移至版本段，记录影响范围、迁移步骤和源码提交。完成质量检查和使用方验证后创建 `v版本号` Git 标签。尚未创建的标签不得写成已发布版本。
 - 正式交付从独立源码 checkout 接入，固定经过审核的完整 Git SHA（可由标签解析得到），在应用的依赖记录中保存版本、SHA、迁移情况与验证结果。避免将生产构建链接到日常变动的开发目录。
-- 例如，在每次发布独享的工作目录下并排检出 `app/`（业务仓库）和 `shared/`（固定 SHA 的公共库），先在 `shared/frontend-workspace` 执行 `npm ci`。采用这个布局的业务项目首次在 `app/` 执行 `npm install ../shared/frontend-workspace --install-links=false`，提交生成的相对路径依赖和锁文件。后续构建按相同布局与固定 SHA 准备源码，在 `app/` 执行 `npm ci --install-links=false` 和业务构建命令。工作目录的上级位置可由每位成员或 CI 自行选择。
+- 例如，在每次发布独享的工作目录下并排检出 `app/`（业务仓库）和 `shared/`（固定 SHA 的公共库），先在 `shared/frontend-workspace` 执行 `npm ci`。采用这个布局的业务项目首次在 `app/` 执行 `npm install ../shared/frontend-workspace --install-links=false`，提交生成的相对路径依赖和锁文件。后续构建按相同布局与固定 SHA 准备源码，在 `app/` 执行 `npm ci --install-links=false` 和业务构建命令。工作目录的上级位置可由每位成员或 CI 自行选择。`npm run check:consumer` 会在临时目录按此布局安装最小业务项目，检查公开类型并验证生产构建含公共组件样式。
 
 版本化仍可交付 `.vue`、JS、CSS 源码，无需生成单个 bundle。更多团队需要自动下载时，再配置企业 registry 并发布源码包。生产应用仍需构建与部署才能更新。
 

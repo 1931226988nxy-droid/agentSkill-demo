@@ -33,6 +33,120 @@ afterEach(() => {
 });
 
 describe('表单会话与取消后的新任务', () => {
+  it('切换记录中止在途提交，隔离旧字段的回填，新草稿只交给新记录', async () => {
+    const pending = deferred();
+    const saveA = vi.fn(() => pending.promise);
+    const saveB = vi.fn(async () => 'B');
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        recordKey: 'A',
+        initialValues: { name: '甲', old: true },
+        submit: saveA,
+      },
+    });
+    await flushPromises();
+    const oldDraft = wrapper.vm.model;
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    await wrapper.setProps({ recordKey: 'B', initialValues: { name: '乙' }, submit: saveB });
+    expect(saveA.mock.calls[0][1].signal.aborted).toBe(true);
+    pending.resolve('A');
+    oldDraft.name = '旧字段回填';
+    await flushPromises();
+    expect(wrapper.vm.model).toEqual({ name: '乙' });
+    expect(wrapper.emitted('saved')).toBeUndefined();
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(saveB.mock.calls[0][0]).toEqual({ name: '乙' });
+    expect(wrapper.emitted('saved')).toEqual([['B', { name: '乙' }]]);
+  });
+
+  it('未指定记录键时，每次打开绑定本次草稿和保存函数，父级重渲染保留编辑', async () => {
+    const saveA = vi.fn(async () => 'A');
+    const saveB = vi.fn(async () => 'B');
+    const wrapper = render(KitFormModal, {
+      props: { open: true, initialValues: { name: '甲' }, submit: saveA },
+    });
+    await flushPromises();
+    wrapper.vm.model.name = '甲已修改';
+    await wrapper.setProps({ initialValues: { name: '乙' }, submit: saveB });
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(saveA.mock.calls[0][0]).toEqual({ name: '甲已修改' });
+    expect(saveB).not.toHaveBeenCalled();
+    await wrapper.setProps({ open: false });
+    await wrapper.setProps({ open: true });
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(saveB.mock.calls[0][0]).toEqual({ name: '乙' });
+  });
+
+  it('saved 回调立即切换到下一条记录时，新表单保持打开', async () => {
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        recordKey: 1,
+        initialValues: { name: '甲' },
+        submit: async () => '已保存',
+        onSaved: () => wrapper.setProps({ recordKey: 2, initialValues: { name: '乙' } }),
+      },
+    });
+    await flushPromises();
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(wrapper.vm.model).toEqual({ name: '乙' });
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+  });
+
+  it('校验期间回填的草稿留待再次保存，并按新值重新验证', async () => {
+    const pending = deferred();
+    const validate = vi.fn((_rule, value) =>
+      value === '原值' ? pending.promise : Promise.resolve(),
+    );
+    const submit = vi.fn(async () => '成功');
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        initialValues: { name: '原值' },
+        rules: { name: [{ validator: validate }] },
+        submit,
+      },
+      slots: {
+        default: ({ model }) =>
+          h(Form.Item, { name: 'name' }, () => h(Input, { value: model.name })),
+      },
+    });
+    await flushPromises();
+    const save = document.querySelector('.ant-modal-footer .ant-btn-primary');
+    save.click();
+    await flushPromises();
+    expect(validate.mock.calls[0][1]).toBe('原值');
+    wrapper.vm.model.name = '新值';
+    pending.resolve();
+    await flushPromises();
+    expect(submit).not.toHaveBeenCalled();
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+    save.click();
+    await flushPromises();
+    expect(validate.mock.calls.at(-1)[1]).toBe('新值');
+    expect(submit.mock.calls[0][0]).toEqual({ name: '新值' });
+  });
+
+  it('受控全屏反映外部值，并且仅在用户切换时通知父组件', async () => {
+    const wrapper = render(KitFormModal, {
+      props: { open: true, fullscreen: true, submit: vi.fn() },
+    });
+    await flushPromises();
+    expect(document.querySelector('.kit-modal-fullscreen')).not.toBeNull();
+    document.querySelector('.kit-modal-fullscreen-button').click();
+    await nextTick();
+    expect(wrapper.emitted('update:fullscreen')).toEqual([[false]]);
+    expect(document.querySelector('.kit-modal-fullscreen')).not.toBeNull();
+    await wrapper.setProps({ fullscreen: false });
+    expect(document.querySelector('.kit-modal-fullscreen')).toBeNull();
+  });
   it('出现放弃确认后保存，校验及提交期间不能关闭表单', async () => {
     const pending = deferred();
     const submit = vi.fn(() => pending.promise);

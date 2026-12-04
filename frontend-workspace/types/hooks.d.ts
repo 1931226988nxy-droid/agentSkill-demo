@@ -1,4 +1,5 @@
 import type { Ref, UnwrapNestedRefs } from 'vue';
+import type { JsonObjectFields, JsonValue } from './utils.js';
 
 export interface AbortContext {
   signal: AbortSignal;
@@ -11,7 +12,7 @@ export interface ListResult<T> {
   items: T[];
   total: number;
 }
-export interface TableQueryOptions<T, F extends object> {
+export interface TableQueryOptions<T, F extends object & JsonObjectFields<F>> {
   fetcher: (query: PageChange & AbortContext & { filters: F }) => Promise<ListResult<T>>;
   initialFilters?: F;
   pageSize?: number;
@@ -31,9 +32,10 @@ export interface TableQuery<T, F extends object> {
   changePage(value: PageChange): Promise<ListResult<T> | undefined>;
   dispose(): void;
 }
-export function useTableQuery<T, F extends object = Record<string, unknown>>(
-  options: TableQueryOptions<T, F>,
-): TableQuery<T, F>;
+export function useTableQuery<
+  T,
+  F extends object & JsonObjectFields<F> = Record<string, JsonValue>,
+>(options: TableQueryOptions<T, F>): TableQuery<T, F>;
 export interface AsyncTask<A extends unknown[], R> {
   run(...args: A): Promise<R>;
   loading: Ref<boolean>;

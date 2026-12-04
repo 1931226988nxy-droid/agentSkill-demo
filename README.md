@@ -35,16 +35,17 @@ import { createHttpClient } from "frontend-kit/api";
 
 在 `frontend-workspace` 执行：
 
-| 命令                              | 用途                                                      |
-| --------------------------------- | --------------------------------------------------------- |
-| `npm run quality`                 | 格式、文档链接、导出/类型清单、消费方类型契约、覆盖率门禁 |
-| `npm run build:preview`           | 构建组件预览，验证源码在浏览器中的依赖与编译              |
-| `npx playwright install chromium` | 首次安装浏览器测试所需 Chromium                           |
-| `npm run test:browser`            | 浏览器交互与布局回归                                      |
-| `npm run test:visual`             | 对照已提交的截图基线                                      |
-| `npm run test:visual:update`      | 有意修改样式后生成待审核的新基线                          |
-| `npm run sync:skill`              | 从真实导出更新 skill 清单                                 |
-| `npm run install:skill`           | 将当前仓库的 Codex skill 链接到当前用户的技能目录         |
+| 命令                              | 用途                                                            |
+| --------------------------------- | --------------------------------------------------------------- |
+| `npm run quality`                 | 格式、文档链接、导出/类型清单、消费方类型契约、覆盖率门禁       |
+| `npm run check:consumer`          | 独立业务工程以 file 依赖安装、检查公开类型并构建 Vue 组件和样式 |
+| `npm run build:preview`           | 构建组件预览，验证源码在浏览器中的依赖与编译                    |
+| `npx playwright install chromium` | 首次安装浏览器测试所需 Chromium                                 |
+| `npm run test:browser`            | 浏览器交互与布局回归                                            |
+| `npm run test:visual`             | 对照已提交的截图基线                                            |
+| `npm run test:visual:update`      | 有意修改样式后生成待审核的新基线                                |
+| `npm run sync:skill`              | 从真实导出更新 skill 清单                                       |
+| `npm run install:skill`           | 将当前仓库的 Codex skill 链接到当前用户的技能目录               |
 
 CI 在 Ubuntu 执行质量检查、预览构建及浏览器回归。覆盖率报告在 `frontend-workspace/coverage/index.html`，失败时的浏览器截图与 trace 见 CI 附件。
 
@@ -52,6 +53,7 @@ CI 在 Ubuntu 执行质量检查、预览构建及浏览器回归。覆盖率报
 
 - [公共 API](frontend-workspace/docs/API.md)
 - [组件与事件](frontend-workspace/docs/ui.md)
+- [组件审查记录](frontend-workspace/docs/component-review.md)
 - [结构与归属](frontend-workspace/docs/architecture.md)
 - [多项目交付及版本触发条件](frontend-workspace/docs/enterprise-playbook.md)
 - [视觉基线与截图审核](frontend-workspace/docs/design-system.md)

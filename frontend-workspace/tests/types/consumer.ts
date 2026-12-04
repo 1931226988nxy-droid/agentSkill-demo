@@ -2,6 +2,7 @@ import { defineComponent, useTemplateRef } from 'vue';
 import {
   openModal,
   KitTree,
+  KitFormModal,
   KitTable,
   KitUpload,
   KitTableUpload,
@@ -187,8 +188,16 @@ boundModal.openModal({ component: KitTableUpload, props: { defaultPageSize: 5 } 
 // @ts-expect-error 分页模式仅支持 server/client。
 const badTable: KitTableProps = { mode: 'auto' };
 const form: KitFormModalProps = {
+  recordKey: 0,
   submit: async (values, { signal }) => ({ values, aborted: signal.aborted }),
+  fullscreen: true,
+  'onUpdate:fullscreen': (value) => !value,
 };
+const formElement = useTemplateRef<InstanceType<typeof KitFormModal>>('editor');
+formElement.value?.formRef?.validate();
+formElement.value?.model.title;
+const sourceKey: KitTableProps['requestKey'] = '当年记录';
+void sourceKey;
 const query = useTableQuery({
   initialFilters: { name: '' },
   fetcher: async ({ filters }) => ({ items: [{ id: filters.name.length }], total: 1 }),
@@ -200,8 +209,8 @@ const task = useAsyncTask(async ({ signal }, id: number) => ({ id, aborted: sign
 task.run(1);
 // @ts-expect-error 异步任务参数保留类型。
 task.run('1');
-const request = createHttpClient();
-const blob: Promise<Blob | null> = request('/file', { responseType: 'blob' });
+const request = createHttpClient({ timeout: 5000 });
+const blob: Promise<Blob | null> = request('/file', { responseType: 'blob', timeout: 0 });
 // @ts-expect-error 不接受不存在的响应解析模式。
 request('/file', { responseType: 'buffer' });
 // @ts-expect-error 响应泛型仅用于 JSON，不能把 Blob 断言为业务对象。

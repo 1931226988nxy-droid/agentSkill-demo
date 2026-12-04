@@ -35,6 +35,8 @@
 
 传入 `request(params, { signal })` 时，表格挂载后自动请求一次，并管理加载、错误和分页。适配器收到平铺的已提交查询字段和数值 `page`、`pageSize`。这两个键由分页器填写。业务 API 将结果转换成当前页的 `items` 数组与匹配总条数 `total`。
 
+复用表格切换项目或接口时可传入 `requestKey`（字符串或数值）。键变化会清空旧行和总数，取消旧请求，按当前 `initialQuery` 从第一页加载。仅更新函数引用时沿用当前查询。查询字段使用普通 JSON，日期对象先转成接口约定的字符串。切换页码、页容量或筛选条件时清空旧行。失败后点击“重试”会重新请求目标页。
+
 `#actions` 和 `#search` 都接收 `{ form, onSearch, getData }`。`#search` 只需渲染查询字段，由表格提供表单、查询按钮和回车提交。`onSearch()` 和 `getData()` 都返回 `Promise<void>`，可在父组件中等待本次操作结束。
 
 | 插槽或实例方法                                        | 用法                                                                                               |
@@ -103,7 +105,7 @@ async function request(params, { signal }) {
 </KitTable>
 ```
 
-本地数组使用 `mode="client"`。例如 `:filter-row="(row, query) => row.name.includes(query.keyword || '')"` 会先筛选完整数组，再分页。关闭分页后仍能搜索，显示全部匹配项。列筛选和修改页容量会回到第一页。
+本地数组使用 `mode="client"`。例如 `:filter-row="(row, query) => row.name.includes(query.keyword || '')"` 会先筛选完整数组，再分页。关闭分页后仍能搜索，显示全部匹配项。列筛选和修改页容量会回到第一页。响应式列或分组隐藏时，其筛选条件暂停参与本地表格和分页的计算。
 
 ## KitPagination
 
@@ -116,6 +118,8 @@ v-model:page、v-model:pageSize、total。默认 small、显示总数、可改�
 treeData、v-model:selectedKeys、fieldNames（默认 {label:'title',value:'key',children:'children'}）、searchable=true、searchPlaceholder='搜索分类'。
 字段映射支持主键 0。搜索保留匹配节点祖先，匹配父节点保留分支；搜索时自动展开结果，清空搜索后恢复原有展开状态；受控模式以调用方当前的 expandedKeys 为准。
 事件 select(keys,info)、search(keyword)，原生节点插槽和非冲突属性透传。checkedKeys/expandedKeys 等由原生 attrs 与事件管理。
+
+搜索保留已勾选的节点；勾选父节点时仍按完整分支关联子节点。`checkStrictly` 模式保持独立勾选。动态关闭 `searchable` 会清除关键词并恢复完整树。
 
 ## KitTreeTableLayout
 
@@ -163,6 +167,8 @@ Upload 原生非冲突 attrs/具名插槽仍可用，例如 multiple、listType�
 ## KitTableUpload / KitImageUpload
 
 两个组件都接受 `v-model:file-list` 和必填的 `upload(file, { signal, onProgress })` 适配器。表格可选择任意文件，图片默认接受 `image/*`。用 `accept=".pdf,.docx"` 或 MIME 类型限制选择，`maxSizeMb` 默认 10，`multiple` 默认 true。选择 0 字节、超限或类型不符的文件时会显示错误，并在上传请求发出前拦截。
+
+两个组件在省略 `disabled` 时继承 Ant Form 的禁用状态，统一控制上传、改名和删除。显式传入 `disabled` 时使用该值。
 
 回显数据使用稳定且唯一的 `uid` 和完整的 `name`。表格读取 `size`（字节）；图片可传 `thumbUrl` 或 `url`，本地选择的文件可以直接显示缩略图。点击文件名触发 `preview(file)`，应用在回调里按 `file.data?.id` 或自己的元数据打开文件服务。上传结果通过 `success({file,result})` 回传，校验或上传错误通过 `error(error,file)` 回传。
 
@@ -216,10 +222,14 @@ async function download(file, { signal }) {
 ## KitFormModal
 
 v-model:open、title、initialValues（普通 JSON 数据）、rules（Ant Form rules）、submit(values,{signal})、width。
+编辑窗口可保持打开并切换记录时，传入 `:record-key="recordId"`（字符串或数字）。切换键会取消旧会话的校验或提交、以当前 `initialValues` 建立新草稿并绑定当前 `submit`。同一键下重新渲染保留编辑内容。若切换前需要用户确认放弃未保存修改，由应用在改变键前处理。未传键时，一次打开对应一次编辑会话。
+
 打开时克隆初始数据；默认插槽拿到 `{ model, loading }`，里面放原生 Form.Item；由组件维护 Form。
-内部使用 KitModal，标题可拖拽，标题区按钮可切换全屏；每次重新打开默认退出全屏。
+内部使用 KitModal，标题可拖拽，标题区按钮可切换全屏。默认每次打开时退出全屏，绑定 `v-model:fullscreen` 后由父组件控制。表单实例通过 `formRef` 提供 Ant Form 的校验等方法，`model` 指向当前草稿。
 校验和保存期间表单暂停交互，自定义字段也可以读取 `loading`。成功后触发 `saved(result, values)`，其中 `values` 是本次提交的数据。若模型仍与提交时一致则关闭；期间若有异步回填的新值，则保留弹窗供继续保存。失败时保留内容并显示错误，取消有改动的表单需确认。
 submit 必须返回真实接口 Promise，不要写成只 emit 一个异步事件而无法等待。
+
+异步校验期间若有字段回填，本次保存会停止，保留更新后的草稿供再次校验和保存。
 外部关闭会取消当前提交；重新打开建立新会话。旧请求即使忽略取消信号，也不会关闭新表单或回传旧的 saved/error。后端是否停止处理仍取决于适配器及服务端。
 事件 saved、cancel、error、update:open；非冲突 Modal attrs 可传递；open、onOk、onCancel、confirmLoading 等由本组件管理。
 

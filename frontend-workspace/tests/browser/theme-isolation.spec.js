@@ -3,6 +3,30 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { preprocessCSS, resolveConfig } from 'vite';
 
+test('CSS 相对尺寸在根字号下换算成 Ant 的像素 token', async ({ page }) => {
+  const source = await readFile(fileURLToPath(import.meta.resolve('frontend-kit/theme')), 'utf8');
+  await page.route('**/__kit-theme-test.js', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: source }),
+  );
+  await page.goto('/');
+  const sizes = await page.evaluate(async () => {
+    const style = document.documentElement.style;
+    style.fontSize = '20px';
+    style.setProperty('--kit-font-body', '1.25rem');
+    style.setProperty('--kit-control-height', 'calc(1rem + 12px)');
+    style.setProperty('--kit-radius-control', '0.4em');
+    const { createAntTheme } = await import('/__kit-theme-test.js');
+    const { token, components } = createAntTheme();
+    return [
+      token.fontSize,
+      token.controlHeight,
+      token.borderRadius,
+      components.Table.borderRadiusLG,
+    ];
+  });
+  expect(sizes).toEqual([25, 32, 8, 8]);
+});
+
 test('公共样式保留宿主页面样式，内嵌面板随内容撑开', async ({ page }) => {
   const entry = fileURLToPath(import.meta.resolve('frontend-kit/style.css'));
   const config = await resolveConfig({ configFile: false, logLevel: 'silent' }, 'build');

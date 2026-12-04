@@ -2,6 +2,7 @@
 
 - 普通字段使用 Ant Form.Item/Input/Select 等，分类字段用 KitTreeSelect。
 - 常规新增/编辑使用 KitFormModal，通过 initialValues 和字段插槽配置业务表单。
+- 编辑弹窗保持打开且可切换记录时，传入稳定的 `:record-key="recordId"`。切换键会按新记录初始化草稿并取消上一记录的提交。业务需要确认放弃草稿时，应先确认，再切换记录。
 - submit(values,{signal}) 必须返回真正等待接口完成的 Promise。失败不关闭窗口、不清空字段；禁止用不返回 Promise 的事件假装保存完成。
 - 字段规则由应用提供，校验成功后才发请求；公共弹窗防重复提交并提供未保存提醒。
 - 查询区域使用 KitQueryBar；保持草稿与已生效条件的语义，重置同步页码与选择。

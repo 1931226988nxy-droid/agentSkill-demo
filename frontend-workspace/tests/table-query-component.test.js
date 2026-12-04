@@ -33,6 +33,135 @@ function deferred() {
 }
 
 describe('KitTable 自主管理查询', () => {
+  it('翻页失败时清除旧页行，保留目标页与重试条件', async () => {
+    const pending = deferred();
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(pageResult('甲', 2))
+      .mockReturnValueOnce(
+        pending.promise.then(() => {
+          throw new Error('服务暂不可用');
+        }),
+      )
+      .mockResolvedValueOnce(pageResult('乙', 2));
+    const wrapper = renderTable(
+      { request, pageSize: 1, initialQuery: { keyword: '已提交' } },
+      { bodyCell: ({ text, rowNumber }) => h('span', rowNumber + text), search: searchInput },
+    );
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['1甲']);
+    await wrapper.get('input[aria-label="关键词"]').setValue('未提交');
+    await wrapper.get('.ant-pagination-next button').trigger('click');
+    expect(displayed(wrapper)).toEqual([]);
+    pending.resolve();
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual([]);
+    expect(wrapper.getComponent(KitPagination).props()).toMatchObject({ page: 2, total: 2 });
+    await wrapper.get('[role="alert"] button').trigger('click');
+    await flushPromises();
+    expect(request.mock.lastCall[0]).toEqual({ page: 2, pageSize: 1, keyword: '已提交' });
+    expect(displayed(wrapper)).toEqual(['2乙']);
+  });
+
+  it('响应式分组及子列显隐时，初始筛选、表格行与公共分页总数一致', async () => {
+    const handlers = new Set();
+    let wide = false;
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const desktop = query.includes('1200px');
+      return {
+        media: query,
+        matches: desktop && wide,
+        addListener(listener) {
+          if (desktop) handlers.add(listener);
+        },
+        removeListener(listener) {
+          handlers.delete(listener);
+        },
+      };
+    });
+    const filterColumn = {
+      title: '宽屏筛选',
+      dataIndex: 'id',
+      defaultFilteredValue: [2],
+      filters: [{ text: '乙', value: 2 }],
+      onFilter: (value, record) => record.id === value,
+    };
+    const wrapper = renderTable({
+      mode: 'client',
+      pageSize: 1,
+      dataSource: [row(1, '甲'), row(2, '乙')],
+      columns: [...columns, { title: '宽屏组', responsive: ['xl'], children: [filterColumn] }],
+    });
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['甲']);
+    expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
+    await wrapper.get('.ant-pagination-next button').trigger('click');
+    expect(displayed(wrapper)).toEqual(['乙']);
+    wide = true;
+    handlers.forEach((listener) => listener({ matches: wide }));
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['乙', '2']);
+    expect(wrapper.getComponent(KitPagination).props()).toMatchObject({ page: 1, total: 1 });
+    await wrapper.setProps({
+      columns: [
+        ...columns,
+        { title: '分组', children: [{ ...filterColumn, responsive: ['xl'], filteredValue: [9] }] },
+      ],
+    });
+    expect(displayed(wrapper)).toEqual([]);
+    expect(wrapper.findComponent(KitPagination).exists()).toBe(false);
+    wide = false;
+    handlers.forEach((listener) => listener({ matches: wide }));
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['甲']);
+    expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
+  });
+
+  it('requestKey 切换清除旧数据，取消在途请求并使用新查询', async () => {
+    const old = deferred();
+    const fresh = deferred();
+    const initial = vi
+      .fn()
+      .mockResolvedValueOnce(pageResult('旧数据'))
+      .mockReturnValueOnce(old.promise);
+    const updated = vi.fn(() => fresh.promise);
+    const wrapper = renderTable({ request: initial, requestKey: '第一组' });
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['旧数据']);
+    const prior = wrapper.vm.onSearch();
+    await wrapper.setProps({ request: updated });
+    expect(updated).not.toHaveBeenCalled();
+    await wrapper.setProps({ requestKey: 2, page: 3, pageSize: 10, initialQuery: { category: 2 } });
+    expect(initial.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(updated.mock.calls[0][0]).toMatchObject({ category: 2, page: 1, pageSize: 10 });
+    expect(displayed(wrapper)).toEqual([]);
+    old.resolve(pageResult('迟到数据'));
+    await prior;
+    expect(displayed(wrapper)).toEqual([]);
+    fresh.resolve(pageResult('新数据'));
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['新数据']);
+  });
+
+  it('外部跳转到越界页时末页记录、序号和分页器同步', async () => {
+    const wrapper = renderTable(
+      {
+        mode: 'client',
+        page: 1,
+        pageSize: 2,
+        dataSource: [row(1, '甲'), row(2, '乙'), row(3, '丙')],
+      },
+      {
+        bodyCell: ({ text, rowNumber }) => h('span', rowNumber + text),
+        pagination: ({ page }) => h('span', { class: 'page-number' }, page),
+      },
+    );
+    await wrapper.setProps({ page: 5 });
+    expect(displayed(wrapper)).toEqual(['3丙']);
+    expect(wrapper.get('.page-number').text()).toBe('2');
+    expect(wrapper.emitted('update:page')).toEqual([[2]]);
+  });
   it('旧的受控服务端表格展示父组件传入的当前页，并把翻页和重试通知父组件', async () => {
     const wrapper = renderTable({
       page: 2,

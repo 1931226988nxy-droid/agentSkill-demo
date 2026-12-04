@@ -8,18 +8,18 @@
 
 新增 API 时同时补齐类型与文档；`check:skill` 校验每个公开 JS 入口的导出名称都有对应类型，`check:types` 编译 `tests/types/consumer.ts` 中的正确及预期错误用例。类型清单检查不能自动验证所有签名语义，修改签名还需行为测试与消费方示例。
 
-| 子路径                    | 内容                                     | 详细契约                                       |
-| ------------------------- | ---------------------------------------- | ---------------------------------------------- |
-| `frontend-kit/components` | 14 个 Kit 组件及 `openModal`、`useModal` | `docs/ui.md`                                   |
-| `frontend-kit/hooks`      | 查询与异步状态方法                       | `docs/hooks.md`                                |
-| `frontend-kit/api`        | `createHttpClient`、`HttpError`          | `docs/utils.md`                                |
-| `frontend-kit/utils`      | 树、文件、格式化、防抖等方法             | `docs/utils.md`                                |
-| `frontend-kit/validators` | 格式验证规则与函数                       | 下文                                           |
-| `frontend-kit/theme`      | `createAntTheme`                         | `docs/theme.md`                                |
-| `frontend-kit/assets`     | 共享素材 URL                             | 下文                                           |
-| `frontend-kit/vite`       | Vite 源码链接配置                        | [接入示例](../../使用说明.md#接入其他前端项目) |
+| 子路径                    | 内容                               | 详细契约                                       |
+| ------------------------- | ---------------------------------- | ---------------------------------------------- |
+| `frontend-kit/components` | Kit 组件及 `openModal`、`useModal` | `docs/ui.md`                                   |
+| `frontend-kit/hooks`      | 查询与异步状态方法                 | `docs/hooks.md`                                |
+| `frontend-kit/api`        | `createHttpClient`、`HttpError`    | `docs/utils.md`                                |
+| `frontend-kit/utils`      | 树、文件、格式化、防抖等方法       | `docs/utils.md`                                |
+| `frontend-kit/validators` | 格式验证规则与函数                 | 下文                                           |
+| `frontend-kit/theme`      | `createAntTheme`                   | `docs/theme.md`                                |
+| `frontend-kit/assets`     | 共享素材 URL                       | 下文                                           |
+| `frontend-kit/vite`       | Vite 源码链接配置                  | [接入示例](../../使用说明.md#接入其他前端项目) |
 
-`createHttpClient` 仅提供通用请求能力，不绑定后端地址、token 或业务接口。应用负责配置 `baseURL`、权限、响应适配和错误文案。
+应用为 `createHttpClient` 配置 `baseURL`、权限及业务响应适配。客户端遇到顶层 `errorCode === -1` 的 JSON 对象时，会在浏览器按需加载 Ant Design Vue，显示 `errorInfo` 并抛出 `HttpError`。详见[请求与错误处理](utils.md)。
 
 列表页面可通过 `KitTable.request` 自动加载并分页，也可传入已有数据源。表格和附件表格都提供查询插槽以及实例方法 `onSearch()`、`getData()`。详见[表格查询、分页与示例](ui.md#kittable)。
 

@@ -17,7 +17,11 @@
       :tree-data="visible"
       :selected-keys="selectedKeys"
       :expanded-keys="expanded"
+      :checkable="checkable"
+      :checked-keys="filteredChecks || currentChecks"
+      :check-strictly="Boolean(filteredChecks) || checkStrictly"
       @select="select"
+      @check="check"
     >
       <template v-for="(_, name) in $slots" #[name]="scope">
         <slot :name="name" v-bind="scope || {}" />
@@ -37,6 +41,10 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps({
   treeData: { type: Array, default: () => [] },
   selectedKeys: { type: Array, default: () => [] },
+  checkable: Boolean,
+  checkStrictly: Boolean,
+  checkedKeys: [Array, Object],
+  defaultCheckedKeys: Array,
   fieldNames: {
     type: Object,
     default: () => ({ label: 'title', value: 'key', children: 'children' }),
@@ -44,12 +52,20 @@ const props = defineProps({
   searchable: { type: Boolean, default: true },
   searchPlaceholder: { type: String, default: '搜索分类' },
 });
-const emit = defineEmits(['update:selectedKeys', 'select', 'search']);
+const emit = defineEmits([
+  'update:selectedKeys',
+  'select',
+  'update:checkedKeys',
+  'check',
+  'search',
+]);
 const attrs = useAttrs();
 
 const tree = ref(null);
 const keyword = ref('');
 const expandedBeforeSearch = shallowRef();
+const localChecks = shallowRef(props.defaultCheckedKeys);
+const currentChecks = computed(() => props.checkedKeys ?? localChecks.value);
 
 // 同步选中的节点键，并将 Ant 的选择事件详情传给调用方。
 function select(keys, info) {
@@ -66,6 +82,65 @@ const firstRenderDuringSearch = computed(
 const nodes = computed(() => normalizeTree(props.treeData, props.fieldNames));
 // 搜索时保留匹配节点的整个分支，以及从根节点到该分支的路径。
 const visible = computed(() => filterTree(nodes.value, keyword.value));
+// 搜索只改变显示的节点。勾选的父子关联仍按完整树计算，禁用节点隔开勾选的传递。
+function fullChecks(toggle) {
+  const keys = currentChecks.value;
+  const selected = new Set(Array.isArray(keys) ? keys : keys?.checked);
+  const checked = [];
+  const halfChecked = [];
+  const checkedNodesPositions = [];
+  function visit(node, pos, inherited, toggled) {
+    const blocked = node.disabled || node.disableCheckbox || node.checkable === false;
+    const wasChecked = selected.has(node.key) || (!blocked && inherited);
+    const changed = blocked
+      ? undefined
+      : toggle && node.key === toggle.node.key
+        ? toggle.checked
+        : toggled;
+    const children = (node.children || []).map((child, i) =>
+      visit(child, `${pos}-${i}`, !blocked && wasChecked, changed),
+    );
+    const active = children.filter((state) => state !== undefined);
+    let state = changed ?? wasChecked;
+    if (!blocked && active.length) {
+      state = active.every((child) => child === true) || (active.some(Boolean) && 'half');
+    }
+    if (state === true) {
+      checked.push(node.key);
+      checkedNodesPositions.push({ node, pos });
+    } else if (state === 'half') halfChecked.push(node.key);
+    return blocked ? undefined : state;
+  }
+  nodes.value.forEach((node, i) => visit(node, `0-${i}`, false));
+  return { checked, halfChecked, checkedNodesPositions };
+}
+const filteredChecks = computed(() =>
+  searching.value && props.checkable && !props.checkStrictly ? fullChecks() : undefined,
+);
+function check(keys, info) {
+  if (filteredChecks.value) {
+    const { checked, halfChecked, checkedNodesPositions } = fullChecks(info);
+    keys = checked;
+    info = {
+      ...info,
+      checkedNodes: checkedNodesPositions.map(({ node }) => node),
+      checkedNodesPositions,
+      halfCheckedKeys: halfChecked,
+    };
+  }
+  if (props.checkedKeys === undefined) localChecks.value = keys;
+  emit('update:checkedKeys', keys);
+  emit('check', keys, info);
+}
+watch(
+  () => props.searchable,
+  (enabled) => {
+    if (!enabled && keyword.value) {
+      keyword.value = '';
+      emit('search', '');
+    }
+  },
+);
 // 搜索时展开匹配分支，清空时优先使用调用方当前的展开键，其次恢复搜索前的快照。
 const expanded = computed(() =>
   searching.value

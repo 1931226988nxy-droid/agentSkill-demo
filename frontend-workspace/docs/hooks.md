@@ -13,7 +13,7 @@ fetcher({page,pageSize,filters,signal}) 返回 Promise<{items:Array,total:number
 - changePage({page,pageSize})：改变分页，页容量变化回到第一页。
 - dispose()：取消并阻止晚到结果更新；在 Vue scope 中自动清理。
 
-取消旧请求并检查序号，即使 fetcher 忽略 Abort 也不让旧响应覆盖新结果。失败保留已有数据并提供 error；refresh 可重试。
+取消旧请求并检查序号，即使 fetcher 忽略 Abort 也不让旧响应覆盖新结果。切换页码、页容量或已提交条件时，先清空旧行；筛选条件变化时同时清空总数。同一页按原条件刷新时保留当前行。失败通过 `error` 提供原因，可用 `refresh()` 重试当前目标。
 删除后 total 变少导致页码失效时自动回到最后有效页重新查询。
 筛选值约定为普通 JSON 数据；如日期控件值是对象，请在应用层转换为日期字符串。
 不要同时 watch(page) 和监听 page-change 发请求。

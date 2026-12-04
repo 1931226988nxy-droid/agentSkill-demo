@@ -10,6 +10,25 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 describe('列表查询共享状态', () => {
+  it('相同分页与筛选刷新失败保留原结果，更换筛选后清除行与总数', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [{ id: '甲' }], total: 4 })
+      .mockRejectedValue(new Error('加载失败'));
+    const state = useTableQuery({ fetcher, initialFilters: { keyword: '甲' } });
+    await state.refresh();
+    await state.search();
+    expect(state.items.value).toEqual([{ id: '甲' }]);
+    expect(state.total.value).toBe(4);
+    state.filters.keyword = '乙';
+    await state.search();
+    expect(state.items.value).toEqual([]);
+    expect(state.total.value).toBe(0);
+    expect(state.error.value.message).toBe('加载失败');
+    await state.refresh();
+    expect(fetcher.mock.lastCall[0].filters).toEqual({ keyword: '乙' });
+  });
+
   it('忽略不支持 Abort 的旧请求响应', async () => {
     const first = deferred(),
       second = deferred();

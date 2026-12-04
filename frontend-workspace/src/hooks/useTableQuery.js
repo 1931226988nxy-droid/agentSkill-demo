@@ -31,6 +31,7 @@ export function createTableQuery({
     loading = ref(false),
     error = ref(null);
   let controller,
+    previousQuery,
     sequence = 0,
     disposed = false;
   // 用已提交的条件加载当前页，页码超过最新总页数时改查最后一页。
@@ -43,24 +44,40 @@ export function createTableQuery({
     loading.value = true;
     error.value = null;
     try {
+      const requestedPage = page.value;
+      const requestedSize = size.value;
+      const requestedFilters = cloneQuery(toRaw(applied.value));
+      const filterKey = JSON.stringify(requestedFilters);
+      if (previousQuery) {
+        const filtersChanged = previousQuery.filterKey !== filterKey;
+        // 翻页可继续使用同一组筛选的总数，旧行只能在原条件、原分页刷新时保留。
+        if (filtersChanged) total.value = 0;
+        if (
+          filtersChanged ||
+          previousQuery.page !== requestedPage ||
+          previousQuery.size !== requestedSize
+        )
+          items.value = [];
+      }
+      previousQuery = { page: requestedPage, size: requestedSize, filterKey };
       const result = await fetcher({
-        page: page.value,
-        pageSize: size.value,
-        filters: cloneQuery(toRaw(applied.value)),
+        page: requestedPage,
+        pageSize: requestedSize,
+        filters: requestedFilters,
         signal: currentController.signal,
       });
       if (id !== sequence || disposed || currentController.signal.aborted) return;
       if (!Array.isArray(result?.items) || !Number.isFinite(result.total) || result.total < 0)
         throw new Error('列表接口应返回 { items: Array, total: 非负数 }');
-      const lastPage = Math.max(1, Math.ceil(result.total / size.value));
-      if (page.value > lastPage) {
+      const lastPage = Math.max(1, Math.ceil(result.total / requestedSize));
+      total.value = result.total;
+      if (requestedPage > lastPage) {
         // 删除最后一页数据后回退到有效页，再读取该页内容。
         page.value = lastPage;
         onPageClamp?.(lastPage);
         return refresh();
       }
       items.value = result.items;
-      total.value = result.total;
       return result;
     } catch (cause) {
       if (id === sequence && !disposed && !currentController.signal.aborted) error.value = cause;

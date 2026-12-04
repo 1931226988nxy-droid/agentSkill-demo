@@ -2,7 +2,7 @@
 
 导入 `frontend-kit/style.css` 加载共享主题和组件样式。库在 `:root` 定义带 `--kit-` 前缀的变量；宿主决定文档字体、页面背景、色彩方案和高度。宿主如使用 Ant 的全局 reset，先引入 `ant-design-vue/dist/reset.css`。
 
-`src/theme/tokens.css` 是公共变量清单。以下覆盖应在库样式之后加载，并在 `KitProvider` 挂载前就绪。
+`src/theme/tokens.css` 是公共变量清单。字号、圆角和控件高度支持像素、`rem` 和 `calc()`，挂载时按文档根元素的字号换算为 Ant 所需的像素值。以下覆盖应在库样式之后加载，并在 `KitProvider` 挂载前就绪。
 
 ```css
 :root {
