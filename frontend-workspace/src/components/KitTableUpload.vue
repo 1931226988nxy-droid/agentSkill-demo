@@ -50,12 +50,7 @@
         </div>
       </template>
       <template v-if="$slots.search" #search="scope">
-        <slot
-          name="search"
-          v-bind="scope"
-          :keyword="scope.form.keyword"
-          :search="(value) => searchKeyword(scope.form, value)"
-        />
+        <slot name="search" v-bind="scope" />
       </template>
       <template v-if="$slots.pagination" #pagination="scope">
         <slot name="pagination" v-bind="scope" />
@@ -91,7 +86,7 @@
         <div v-else-if="column.key === 'size'">
           {{ formatBytes(record.size) }}
           <small v-if="record.status === 'uploading'" class="kit-table-upload__status">
-            上传中
+            {{ isQueued(record.uid) ? '等待上传' : '上传中' }}
             <span v-if="Number.isFinite(record.percent)">{{ Math.round(record.percent) }}%</span>
           </small>
           <small
@@ -199,6 +194,7 @@ const {
   disabled,
   fieldId,
   files,
+  isQueued,
   addFile,
   removeFiles,
   editingUid,
@@ -236,12 +232,6 @@ function filterFile(file, form) {
   return file.name.toLowerCase().includes(keyword);
 }
 
-function searchKeyword(form, value) {
-  // 旧搜索插槽接收关键词后立即提交，与新插槽共用同一份查询表单。
-  form.keyword = String(value ?? '');
-  return onSearch();
-}
-
 // 用当前表单条件重新筛选附件并回到第一页。
 function onSearch() {
   return tableRef.value?.onSearch();
@@ -269,7 +259,10 @@ const acceptedTypes = computed(() =>
     .filter(Boolean)
     .join('、'),
 );
-const initialForm = computed(() => ({ keyword: '', ...props.initialQuery }));
+const initialForm = computed(() => ({
+  ...props.initialQuery,
+  keyword: props.initialQuery?.keyword ?? '',
+}));
 // 把自定义默认页大小并入分页选项，去重后按数值排列。
 const paginationOptions = computed(() => ({
   pageSizeOptions: [...new Set([5, 10, 20, 50, 100, props.defaultPageSize])]
@@ -301,8 +294,10 @@ const selection = computed(() => ({
 watch(
   () => files.value.map((file) => file.uid),
   (keys) => {
+    if (!selectedKeys.value.length) return;
     const existing = new Set(keys);
-    selectedKeys.value = selectedKeys.value.filter((key) => existing.has(key));
+    const retained = selectedKeys.value.filter((key) => existing.has(key));
+    if (retained.length !== selectedKeys.value.length) selectedKeys.value = retained;
   },
 );
 

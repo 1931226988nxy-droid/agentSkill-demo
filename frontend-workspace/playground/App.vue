@@ -193,10 +193,7 @@ async function upload(file) {
 }
 
 async function download() {
-  return {
-    blob: new Blob(['frontend-kit preview'], { type: 'text/plain' }),
-    filename: 'shared-preview.txt',
-  };
+  return new Response('frontend-kit preview');
 }
 
 const themeTokens = computed(() => ({

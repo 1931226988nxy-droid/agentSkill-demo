@@ -50,7 +50,7 @@
             {{ file.name }}
           </button>
           <small v-if="file.status === 'uploading'" class="kit-image-upload__status">
-            上传中
+            {{ isQueued(file.uid) ? '等待上传' : '上传中' }}
             <span v-if="Number.isFinite(file.percent)">{{ Math.round(file.percent) }}%</span>
           </small>
           <small
@@ -137,6 +137,7 @@ const {
   disabled,
   fieldId,
   files,
+  isQueued,
   addFile,
   removeFiles,
   editingUid,

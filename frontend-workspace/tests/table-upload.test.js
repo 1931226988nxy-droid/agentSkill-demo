@@ -31,6 +31,17 @@ function mountTable(props = {}, slots = {}) {
 const rowIds = (wrapper) =>
   wrapper.findAll('tbody tr[data-row-key]').map((row) => row.attributes('data-row-key'));
 
+function searchAsYouType({ form, onSearch }) {
+  return h('input', {
+    'aria-label': '搜索文件',
+    value: form.keyword,
+    onInput(event) {
+      form.keyword = event.target.value;
+      onSearch();
+    },
+  });
+}
+
 describe('表格上传', () => {
   it('使用公共表格和分页器，默认每页五行，勾选跨页保留并可批量删除', async () => {
     const wrapper = mountTable({ accept: '.pdf,.docx' });
@@ -125,12 +136,7 @@ describe('表格上传', () => {
     const wrapper = mountTable(
       { defaultPageSize: 2 },
       {
-        search: ({ keyword, search }) =>
-          h('input', {
-            'aria-label': '搜索文件',
-            value: keyword,
-            onInput: (e) => search(e.target.value),
-          }),
+        search: searchAsYouType,
         pagination: ({ page, pageSize, total, changePage }) => [
           h(
             'button',
@@ -223,6 +229,23 @@ describe('表格上传', () => {
     expect(wrapper.get('tr[data-row-key="6"]').findAll('td')[1].text()).toBe('1');
   });
 
+  it('初值缺少关键字时，首次渲染和重置都提供空字符串', async () => {
+    let form;
+    const wrapper = mountTable(
+      { initialQuery: { keyword: undefined } },
+      {
+        search: (scope) => {
+          form = scope.form;
+          return searchAsYouType(scope);
+        },
+      },
+    );
+    expect(form.keyword).toBe('');
+    await wrapper.get('input[aria-label="搜索文件"]').setValue('材料6');
+    await wrapper.vm.getData();
+    expect(form.keyword).toBe('');
+  });
+
   it('动态移除搜索插槽还原完整列表，上传中与失败的行显示实际状态', async () => {
     const showSearch = ref(true);
     const fileList = [
@@ -234,15 +257,10 @@ describe('表格上传', () => {
         h(
           KitTableUpload,
           { fileList, upload: vi.fn() },
-          showSearch.value
-            ? {
-                search: ({ search }) =>
-                  h('button', { class: 'search-second', onClick: () => search('第二份') }, '搜索'),
-              }
-            : {},
+          showSearch.value ? { search: searchAsYouType } : {},
         ),
     });
-    await wrapper.get('.search-second').trigger('click');
+    await wrapper.get('input[aria-label="搜索文件"]').setValue('第二份');
     expect(rowIds(wrapper)).toEqual(['2']);
     showSearch.value = false;
     await nextTick();

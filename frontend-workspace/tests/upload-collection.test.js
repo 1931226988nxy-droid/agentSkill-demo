@@ -40,6 +40,90 @@ function pdf(name, uid) {
   return Object.assign(new File(['PDF'], name, { type: 'application/pdf' }), { uid });
 }
 
+it('无后缀附件允许带点的名称，仍拒绝路径并保留已有文件扩展名', () => {
+  const { collection } = mountCollection({
+    fileList: [
+      { uid: '1', name: '会议纪要' },
+      { uid: '2', name: '原稿.PDF' },
+    ],
+  });
+  collection.startRename(collection.files.value[0]);
+  collection.draftName.value = '../会议纪要';
+  expect(collection.saveRename()).toBe(false);
+  collection.draftName.value = '会议纪要.v2';
+  expect(collection.saveRename()).toBe(true);
+  collection.startRename(collection.files.value[1]);
+  collection.draftName.value = '终稿.pdf';
+  expect(collection.saveRename()).toBe(true);
+  expect(collection.files.value.map((file) => file.name)).toEqual(['会议纪要.v2', '终稿.PDF']);
+});
+
+it('无后缀的回显附件可连续改名和恢复原名，复用 uid 的新附件仍保留后缀', async () => {
+  const original = { uid: '1', name: 'report', data: { id: 12 } };
+  const { collection, wrapper } = mountCollection({ fileList: [original] });
+  for (const name of ['report.v2', 'report.v3', 'report']) {
+    const file = collection.files.value[0];
+    collection.startRename(file);
+    expect(collection.draftName.value).toBe(file.name);
+    expect(collection.suffix.value).toBe('');
+    collection.draftName.value = name;
+    expect(collection.saveRename()).toBe(true);
+    await nextTick();
+    expect(wrapper.props('fileList')).toEqual([{ ...original, name }]);
+    // 父级可能在回填前复制列表项。
+    await wrapper.setProps({ fileList: [{ ...original, name }] });
+  }
+
+  await wrapper.setProps({ fileList: [{ uid: '1', name: '新附件.PDF' }] });
+  collection.startRename(collection.files.value[0]);
+  expect(collection.draftName.value).toBe('新附件');
+  expect(collection.suffix.value).toBe('.PDF');
+});
+
+it('删除后再添加同 uid 同名的回显附件，按新附件的实际后缀编辑', async () => {
+  const { collection, wrapper } = mountCollection({ fileList: [{ uid: '1', name: 'report' }] });
+  collection.startRename(collection.files.value[0]);
+  collection.draftName.value = 'report.pdf';
+  collection.saveRename();
+  await nextTick();
+  await wrapper.setProps({ fileList: [] });
+  await wrapper.setProps({ fileList: [{ uid: '1', name: 'report.pdf' }] });
+  collection.startRename(collection.files.value[0]);
+  expect(collection.suffix.value).toBe('.pdf');
+});
+
+it.each(['source.jpeg', 'source'])('源文件 %s 转换格式后，按展示名保留当前后缀', (originalName) => {
+  const { collection } = mountCollection({
+    fileList: [{ uid: '1', name: 'display.png', originFileObj: new File(['x'], originalName) }],
+  });
+  collection.startRename(collection.files.value[0]);
+  expect(collection.draftName.value).toBe('display');
+  expect(collection.suffix.value).toBe('.png');
+});
+
+it('上传进度和完成回写后，无后缀文件改出的版本号仍可编辑', async () => {
+  const { collection, requests, wrapper } = mountCollection();
+  collection.addFile(pdf('report', '1'));
+  await nextTick();
+  collection.startRename(collection.files.value[0]);
+  collection.draftName.value = 'report.v2';
+  collection.saveRename();
+  requests[0].onProgress(30);
+  requests[0].resolve({ id: 12 });
+  await flushPromises();
+
+  collection.startRename(collection.files.value[0]);
+  expect(collection.draftName.value).toBe('report.v2');
+  collection.draftName.value = 'report.v3';
+  collection.saveRename();
+  expect(collection.files.value[0]).toMatchObject({ name: 'report.v3', data: { id: 12 } });
+  // 上传结束后，父级只回填附件元数据，不再保留原始 File。
+  await wrapper.setProps({ fileList: [{ uid: '1', name: 'report.v3', data: { id: 12 } }] });
+  collection.startRename(collection.files.value[0]);
+  expect(collection.draftName.value).toBe('report.v3');
+  expect(collection.suffix.value).toBe('');
+});
+
 it('同批并发的文件独立更新进度，逆序完成仍保留文件顺序、编辑名和服务端元数据', async () => {
   const { collection, requests, wrapper } = mountCollection();
   const batch = [pdf('原稿.v2.PDF', 'same'), pdf('附件.pdf', 'same')];
@@ -114,6 +198,66 @@ it('卸载取消全部在途上传，迟到的失败、完成与进度均不再�
   expect(wrapper.emitted('success')).toBeUndefined();
 });
 
+it('默认并发四个，失败和完成都按选择顺序释放位置，重复进度不回传列表', async () => {
+  const { collection, requests, wrapper } = mountCollection();
+  const batch = Array.from({ length: 6 }, (_, i) => pdf(i + '.pdf', String(i)));
+  for (const file of batch) collection.addFile(file, batch);
+  await nextTick();
+  expect(requests).toHaveLength(4);
+  expect(collection.isQueued('4')).toBe(true);
+  const count = wrapper.emitted('update:fileList').length;
+  requests[0].onProgress(10);
+  requests[0].onProgress(10.2);
+  requests[0].onProgress(10.4);
+  expect(wrapper.emitted('update:fileList')).toHaveLength(count + 1);
+  requests[2].reject(new Error('上传失败'));
+  await flushPromises();
+  expect(requests[4].file.name).toBe('4.pdf');
+  expect(collection.isQueued('4')).toBe(false);
+  requests[1].resolve({ id: 1 });
+  await flushPromises();
+  expect(requests[5].file.name).toBe('5.pdf');
+  expect(collection.files.value[2].status).toBe('error');
+});
+
+it('批量移除排队和在途文件时不启动被删文件，迟到的请求不会重复释放位置', async () => {
+  const { collection, requests, wrapper } = mountCollection({ concurrency: 1 });
+  const batch = ['a', 'b', 'c', 'd', 'e'].map((uid) => pdf(uid + '.pdf', uid));
+  for (const file of batch) collection.addFile(file, batch);
+  await nextTick();
+  collection.removeFiles(['a', 'b']);
+  expect(requests[0].signal.aborted).toBe(true);
+  expect(requests.map(({ file }) => file.uid)).toEqual(['a', 'c']);
+  requests[0].resolve({ id: 'late' });
+  await flushPromises();
+  expect(requests).toHaveLength(2);
+  await wrapper.setProps({ fileList: collection.files.value.filter((file) => file.uid !== 'd') });
+  expect(collection.isQueued('d')).toBe(false);
+  await wrapper.setProps({ concurrency: 2 });
+  expect(requests.map(({ file }) => file.uid)).toEqual(['a', 'c', 'e']);
+  await wrapper.setProps({ concurrency: 1 });
+  collection.addFile(pdf('f.pdf', 'f'));
+  expect(requests).toHaveLength(3);
+  expect(requests[2].signal.aborted).toBe(false);
+  wrapper.unmount();
+  requests[1].resolve({ id: 'c' });
+  await flushPromises();
+  expect(requests).toHaveLength(3);
+  expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
+});
+
+it('排队期间替换适配器，已选文件沿用选择时的上传函数', async () => {
+  const { collection, requests, wrapper } = mountCollection({ concurrency: 1 });
+  collection.addFile(pdf('a.pdf', 'a'));
+  collection.addFile(pdf('b.pdf', 'b'));
+  const nextUpload = vi.fn();
+  await wrapper.setProps({ upload: nextUpload });
+  requests[0].resolve({ id: 'a' });
+  await flushPromises();
+  expect(requests[1].file.name).toBe('b.pdf');
+  expect(nextUpload).not.toHaveBeenCalled();
+});
+
 it('适配器失败只标记对应文件，错误和原始文件回传给调用方', async () => {
   const { collection, requests, wrapper } = mountCollection();
   const file = pdf('失败示例.pdf', 'failed');
@@ -146,5 +290,9 @@ it('类型与大小不合规的文件在发起请求前被拒绝，同批其余�
   expect(errors[1][0].message).toContain('1 MB');
   expect(collection.errorMessage.value).toBe(errors[1][0].message);
   requests[0].resolve({});
+  const next = pdf('下一批.pdf', 'next');
+  collection.addFile(next, [next]);
+  expect(collection.errorMessage.value).toBe('');
+  requests[1].resolve({});
   await flushPromises();
 });
