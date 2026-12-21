@@ -66,6 +66,49 @@ test('文件名草稿在翻页时保留，回车与自动查询按钮可分别�
   await expect(panel.getByText('12 个文件')).toBeVisible();
 });
 
+test('提交文件名筛选后，批量删除不会删除隐藏的勾选项', async ({ page }) => {
+  const panel = page.getByRole('region', { name: '表格上传' });
+  await page.getByLabel('显示文件搜索框').check();
+  const keyword = panel.getByLabel('搜索文件名称');
+  const original = panel.getByRole('checkbox', { name: '选择附件 项目归档清单.pdf' });
+  await original.check();
+  await panel.getByRole('checkbox', { name: '选择附件 验收记录.docx' }).check();
+  await keyword.fill('验收');
+  await expect(panel.getByRole('button', { name: /删除所选.*2/ })).toBeEnabled();
+  await keyword.press('Enter');
+  await panel.getByRole('button', { name: /删除所选.*1/ }).click();
+  await keyword.fill('');
+  await keyword.press('Enter');
+  await expect(original).toBeVisible();
+  await expect(original).not.toBeChecked();
+  await expect(panel.getByText('11 个文件')).toBeVisible();
+  await expect(panel.getByRole('button', { name: '验收记录.docx', exact: true })).toHaveCount(0);
+});
+
+test('表格和图片都能用键盘改名，取消或保存后焦点回到编辑按钮', async ({ page }) => {
+  for (const [region, filename] of [
+    ['表格上传', '验收记录'],
+    ['图片上传', '新增图标'],
+  ]) {
+    const panel = page.getByRole('region', { name: region });
+    const edit = panel.getByRole('button', { name: new RegExp('编辑.*' + filename) });
+    const input = panel.getByRole('textbox', { name: '文件名称' });
+    await edit.press('Enter');
+    await expect(input).toBeFocused();
+    await input.fill('../错误名称');
+    await input.press('Enter');
+    await expect(panel.getByRole('alert')).toContainText('有效的文件名称');
+    await input.press('Escape');
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    await edit.press('Enter');
+    await expect(input).toBeFocused();
+    await input.fill('项目终稿');
+    await input.press('Enter');
+    await expect(panel.getByRole('button', { name: /编辑.*项目终稿/ })).toBeFocused();
+  }
+});
+
 test('图片可以上传、预览、改名并删除，在窄屏可操作', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 840 });
   const panel = page.getByRole('region', { name: '图片上传' });

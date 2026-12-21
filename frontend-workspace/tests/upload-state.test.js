@@ -67,6 +67,51 @@ it('表单感知校验、上传与失败状态，Ant 悬浮提示不会泄露请
   expect(getUploadError()).toBe('');
 });
 
+it('父级回填同一文件的成功状态后释放失败提示', async () => {
+  const { wrapper, files, jobs } = mountUpload();
+  await choose(wrapper, 'a.png');
+  jobs[0].reject(new Error('上传失败，请重试'));
+  await flushPromises();
+  expect(wrapper.get('.ant-alert').text()).toContain('上传失败，请重试');
+  files.value = [{ uid: files.value[0].uid, name: 'a.png', status: 'done' }];
+  await nextTick();
+  expect(wrapper.find('.ant-alert').exists()).toBe(false);
+});
+
+it('图片上传进度和结果保留已生成的缩略图和宿主回填的字段', async () => {
+  const previewFile = vi.fn(async () => 'data:image/png;base64,dGVzdA==');
+  const { wrapper, files, jobs } = mountUpload({ listType: 'picture', previewFile });
+  await choose(wrapper, 'cover.png');
+  const thumbUrl = files.value[0].thumbUrl;
+  expect(thumbUrl).toBe('data:image/png;base64,dGVzdA==');
+  files.value = [{ ...files.value[0], name: '封面.png', category: '封面' }];
+  await nextTick();
+  jobs[0].onProgress(55);
+  await nextTick();
+  const expected = { name: '封面.png', category: '封面', thumbUrl };
+  expect(files.value[0]).toMatchObject({ ...expected, status: 'uploading', percent: 55 });
+  jobs[0].resolve({ id: 1, url: '/cover.png' });
+  await flushPromises();
+  expect(files.value[0]).toMatchObject({ ...expected, status: 'done', url: '/cover.png' });
+  expect(previewFile).toHaveBeenCalledTimes(1);
+});
+
+it('移除失败文件才清除对应提示，其他附件的移除和进度更新不影响提示', async () => {
+  const { wrapper, files, jobs } = mountUpload();
+  await choose(wrapper, 'a.png', 'b.png', 'c.png');
+  jobs[0].reject(new Error('保存图片失败'));
+  await flushPromises();
+  jobs[1].onProgress(50);
+  await nextTick();
+  files.value.pop();
+  await nextTick();
+  expect(wrapper.get('.ant-alert').text()).toContain('保存图片失败');
+  await wrapper.get('.ant-upload-list-item-error button').trigger('click');
+  await flushPromises();
+  expect(files.value.map((file) => file.name)).toEqual(['b.png']);
+  expect(wrapper.find('.ant-alert').exists()).toBe(false);
+});
+
 it('并发完成时合并每个文件的状态，完成后的进度不再影响列表', async () => {
   const { wrapper, files, jobs, component } = mountUpload();
   await choose(wrapper, 'a.png', 'b.png');
@@ -476,6 +521,7 @@ it.each([KitImageUpload, KitTableUpload])(
     expect(getUploadError()).toContain('上传失败');
     await wrapper.get('button[aria-label="删除 a.png"]').trigger('click');
     expect(getUploadError()).toBe('');
+    expect(wrapper.find('.ant-alert').exists()).toBe(false);
   },
 );
 

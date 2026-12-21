@@ -15,6 +15,7 @@
       :bordered="true"
       :scroll="{ x: 520 }"
       empty-text="暂无文件"
+      @search="submittedQuery = $event"
     >
       <template #actions="scope">
         <div class="kit-table-upload__toolbar">
@@ -66,10 +67,9 @@
             v-model:value="draftName"
             size="small"
             aria-label="文件名称"
-            autofocus
+            :ref="setNameInput"
             :disabled="disabled"
-            @keydown.enter="finishEditing"
-            @keydown.esc="finishEditing"
+            @keydown="onRenameKeydown"
           >
             <template v-if="suffix" #addonAfter>{{ suffix }}</template>
           </Input>
@@ -122,7 +122,8 @@
               type="button"
               :disabled="disabled"
               :aria-label="labels.edit + ' ' + record.name"
-              @click="startRename(record)"
+              data-edit
+              @click="startRename(record, $event.currentTarget)"
             >
               <slot name="edit-icon" :file="record" />
               {{ labels.edit }}
@@ -200,6 +201,8 @@ const {
   editingUid,
   draftName,
   suffix,
+  setNameInput,
+  onRenameKeydown,
   startRename,
   saveRename,
   cancelRename,
@@ -213,15 +216,6 @@ const selectedKeys = ref([]);
 function fileIcon(name) {
   const extension = /\.([^.]+)$/.exec(name)?.[1].toLowerCase();
   return Object.hasOwn(documentIcons, extension) ? documentIcons[extension] : FileOutlined;
-}
-
-// 回车保存文件名，Esc 放弃修改。输入法选词时继续编辑。
-function finishEditing(event) {
-  if (event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (event.key === 'Enter') saveRename();
-  else cancelRename();
 }
 
 // 按去除首尾空白的关键词匹配文件名，忽略大小写。
@@ -263,16 +257,18 @@ const initialForm = computed(() => ({
   ...props.initialQuery,
   keyword: props.initialQuery?.keyword ?? '',
 }));
+const submittedQuery = ref(initialForm.value);
 // 把自定义默认页大小并入分页选项，去重后按数值排列。
 const paginationOptions = computed(() => ({
   pageSizeOptions: [...new Set([5, 10, 20, 50, 100, props.defaultPageSize])]
     .sort((a, b) => a - b)
     .map(String),
 }));
-// 从完整列表取出跨页勾选的附件，传给批量删除图标插槽。
+// 只保留已提交查询范围内的勾选，允许跨页，也不受搜索框草稿影响。
 const selectedFiles = computed(() => {
+  if (!selectedKeys.value.length) return [];
   const keys = new Set(selectedKeys.value);
-  return files.value.filter((file) => keys.has(file.uid));
+  return files.value.filter((file) => keys.has(file.uid) && filterFile(file, submittedQuery.value));
 });
 const removeSelectedLabel = computed(() =>
   selectedKeys.value.length
@@ -284,22 +280,21 @@ const selection = computed(() => ({
   selectedRowKeys: selectedKeys.value,
   preserveSelectedRowKeys: true,
   columnWidth: 42,
-  getCheckboxProps: () => ({ disabled: disabled.value }),
+  getCheckboxProps: (file) => ({
+    disabled: disabled.value,
+    'aria-label': '选择附件 ' + file.name,
+  }),
   onChange: (keys) => {
     selectedKeys.value = keys;
   },
 }));
 
-// 跨页保留勾选；父组件替换文件列表或删除成功时清理已消失的键。
-watch(
-  () => files.value.map((file) => file.uid),
-  (keys) => {
-    if (!selectedKeys.value.length) return;
-    const existing = new Set(keys);
-    const retained = selectedKeys.value.filter((key) => existing.has(key));
-    if (retained.length !== selectedKeys.value.length) selectedKeys.value = retained;
-  },
-);
+// 提交搜索、改名或父级回填后，清除已不在结果里的选中键。
+watch(selectedFiles, (selected) => {
+  if (selected.length !== selectedKeys.value.length) {
+    selectedKeys.value = selected.map((file) => file.uid);
+  }
+});
 
 defineExpose({ onSearch, getData });
 </script>

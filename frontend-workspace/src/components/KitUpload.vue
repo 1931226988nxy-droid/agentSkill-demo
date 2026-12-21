@@ -30,12 +30,19 @@
       单个文件不超过 {{ maxSizeMb }} MB
       <span v-if="accept">，支持 {{ accept }}</span>
     </p>
-    <Alert v-if="error" type="error" :message="error" show-icon closable @close="error = ''" />
+    <Alert
+      v-if="error?.message"
+      type="error"
+      :message="error.message"
+      show-icon
+      closable
+      @close="error = null"
+    />
   </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue';
+import { onBeforeUnmount, shallowReactive, shallowRef, watch } from 'vue';
 import { Alert, Button, Upload } from 'ant-design-vue';
 import { UploadOutlined } from '@ant-design/icons-vue';
 import { validateFile } from '../utils/index.js';
@@ -55,7 +62,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:fileList', 'change', 'success', 'error']);
 
-const error = ref('');
+const error = shallowRef(null);
 const pending = shallowReactive(new Map());
 let latestFiles = props.fileList.slice();
 const session = shallowRef(createSession());
@@ -77,7 +84,7 @@ function resetSession() {
   session.value = createSession();
   for (const uid of pending.keys()) abort(uid);
   latestFiles = props.fileList.slice();
-  error.value = '';
+  error.value = null;
 }
 
 watch(() => props.recordKey, resetSession);
@@ -103,9 +110,12 @@ function abortRemovedFiles(retainedUids) {
 }
 
 watch(
-  () => new Set(props.fileList.map((file) => file.uid)),
-  (retainedUids) => {
-    abortRemovedFiles(retainedUids);
+  () => new Map(props.fileList.map((file) => [file.uid, file.status])),
+  (statuses) => {
+    abortRemovedFiles(statuses);
+    // 校验失败和数量超限的文件从未入列，不能因其他附件变化而清除提示。
+    const failedUid = error.value?.uid;
+    if (failedUid != null && statuses.get(failedUid) !== 'error') error.value = null;
     latestFiles = props.fileList.slice();
   },
 );
@@ -113,7 +123,7 @@ watch(
 async function validateSelection(current, file, batch) {
   // 拖入目录时，浏览器可能在切换记录、旧选择器卸载后才读到文件。
   if (current !== session.value) return Upload.LIST_IGNORE;
-  if (!batch || batch[0] === file) error.value = '';
+  if (!batch || batch[0] === file) error.value = null;
   const uid = file.uid ?? file;
   // 同批校验全部结束后 Ant 才会通知入列，在 customRequest 接手前保留批次信息。
   current.checking.set(uid, batch ?? file);
@@ -125,7 +135,7 @@ async function validateSelection(current, file, batch) {
     if (isActive() && accepted !== false) return true;
   } catch (cause) {
     if (isActive()) {
-      error.value = getErrorMessage(cause, '文件校验失败');
+      error.value = { message: getErrorMessage(cause, '文件校验失败') };
       emit('error', cause, file);
     }
   }
@@ -133,29 +143,25 @@ async function validateSelection(current, file, batch) {
   return Upload.LIST_IGNORE;
 }
 
-// Ant 按选择顺序调用 beforeUpload，却按整批校验完成的顺序通知列表。单选只有在新批次
-// 确实入列时才淘汰之前的批次，后选文件未通过校验时仍保留原选择。
-function acceptSelection(uid) {
-  if (props.maxCount !== 1) return true;
+function mergeSelection(uid, incoming) {
   const { checking } = session.value;
-  const batch = checking.get(uid);
-  if (!batch) return false;
-  for (const [olderUid, olderBatch] of checking) {
-    if (olderBatch === batch) break;
-    checking.delete(olderUid);
+  if (props.maxCount === 1) {
+    // 单选时 Ant 只保留最后一个通过校验的文件。新批次入列后，忽略更早批次的迟到通知。
+    const batch = checking.get(uid);
+    if (!batch) return [];
+    for (const [olderUid, olderBatch] of checking) {
+      if (olderBatch === batch) break;
+      checking.delete(olderUid);
+    }
+    return incoming.slice(-1);
   }
-  return true;
-}
 
-// 两批校验可能同时完成，Ant 通知的列表还没收到上一批的回传。保留本地最新状态，
-// 只从通知里追加本批已通过校验的文件，再按 Ant 的单选替换、多选截断规则取舍。
-function mergeSelection(incoming) {
+  // 多选时两批校验可能同时完成。父级还没回传上一批时，从本地列表追加新文件再限制数量。
   const merged = new Map(latestFiles.map((file) => [file.uid, file]));
   for (const file of incoming) {
-    if (session.value.checking.has(file.uid)) merged.set(file.uid, file);
+    if (checking.has(file.uid)) merged.set(file.uid, file);
   }
   const files = [...merged.values()];
-  if (props.maxCount === 1) return files.slice(-1);
   return props.maxCount ? files.slice(0, props.maxCount) : files;
 }
 
@@ -185,7 +191,7 @@ function customRequest({ file, onProgress, onSuccess, onError }) {
       onError?.(cause);
       // 旧批次里提前通过校验的文件仍会收到 Ant 回调，不再打扰新选择。
       if (!isCurrentSelection) return;
-      error.value = cause.message;
+      error.value = { message: cause.message };
       emit('error', cause, file);
       return;
     }
@@ -201,9 +207,10 @@ function customRequest({ file, onProgress, onSuccess, onError }) {
     } catch (cause) {
       if (!isActive()) return;
       finishRequest(uid);
-      error.value = getErrorMessage(cause, '上传失败');
+      const message = getErrorMessage(cause, '上传失败');
+      error.value = { uid, message };
       // Ant 会直接把 error.message/statusText 用作悬浮提示，原始异常仅交给宿主。
-      onError?.(new Error(error.value || '上传失败'));
+      onError?.(new Error(message || '上传失败'));
       emit('error', cause, file);
       return;
     }
@@ -228,8 +235,7 @@ function change(info) {
   const isNewSelection = changed.status === 'uploading' && !info.event;
   let list;
   if (isNewSelection) {
-    if (!acceptSelection(changed.uid)) return;
-    list = mergeSelection(info.fileList);
+    list = mergeSelection(changed.uid, info.fileList);
     const retainedUids = new Set(list.map((file) => file.uid));
     // Ant 也会为超限文件通知“上传中”。只在 customRequest 报错，不回传虚假的列表变更。
     if (!retainedUids.has(changed.uid)) return;
@@ -237,11 +243,17 @@ function change(info) {
   } else if (changed.status === 'removed') {
     list = latestFiles.filter((file) => file.uid !== changed.uid);
   } else {
-    let entry = changed;
-    if (changed.status === 'done' && changed.response != null) {
-      entry = { ...changed, data: changed.response, url: changed.response.url || changed.url };
-    }
-    list = latestFiles.map((file) => (file.uid === changed.uid ? entry : file));
+    // Ant 每次都从原始 File 重建条目。进度只更新百分比，保留缩略图和宿主回填的字段。
+    list = latestFiles.map((file) => {
+      if (file.uid !== changed.uid) return file;
+      if (info.event) return { ...file, percent: changed.percent };
+      const entry = { ...file, ...changed, name: file.name };
+      if (changed.status === 'done' && changed.response != null) {
+        entry.data = changed.response;
+        if (changed.response.url) entry.url = changed.response.url;
+      }
+      return entry;
+    });
   }
   latestFiles = list;
   emit('update:fileList', list);

@@ -41,6 +41,8 @@ export function useUploadCollection(props, emit) {
   const queued = shallowReactive(new Map());
   const editingUid = ref(null);
   const draftName = ref('');
+  let nameInput;
+  let editActions;
   const editingFile = computed(() => files.value.find((file) => file.uid === editingUid.value));
   // 只记录本次改出的带点名称，例如无后缀的 report 改为 report.v2。
   // 上传完成后，父级可能只回填 uid 和名称，不再保留原始 File。
@@ -50,7 +52,9 @@ export function useUploadCollection(props, emit) {
     if (!file || namesWithoutSuffix.get(file.uid) === file.name) return '';
     return extension(file.name);
   });
-  const errorMessage = ref('');
+  const renameError = ref('');
+  const uploadError = shallowRef(null);
+  const errorMessage = computed(() => renameError.value || uploadError.value?.message || '');
 
   useFormUploadStatus(() => {
     if (queued.size || pending.size || files.value.some((file) => file.status === 'uploading'))
@@ -64,10 +68,15 @@ export function useUploadCollection(props, emit) {
     emit('update:fileList', next);
     if (validate) formItem.onFieldChange();
   }
-  // 退出重命名并清空草稿。
+  // 保存或取消后，原来的编辑按钮会重新挂载。
   function cancelRename() {
+    if (editingUid.value == null) return;
     editingUid.value = null;
     draftName.value = '';
+    renameError.value = '';
+    const actions = editActions;
+    editActions = null;
+    nextTick(() => actions?.querySelector('[data-edit]')?.focus());
   }
   // 注销并中止指定文件的上传请求。
   function abort(uid) {
@@ -78,14 +87,17 @@ export function useUploadCollection(props, emit) {
   }
   // 同步父组件传入的列表，并清理已被移除文件的上传请求和编辑状态。
   watch(
-    () => new Map(props.fileList.map((file) => [file.uid, file.name])),
+    () => new Map(props.fileList.map(({ uid, name, status }) => [uid, { name, status }])),
     (existing) => {
       files.value = props.fileList;
       for (const [uid, name] of namesWithoutSuffix) {
-        if (existing.get(uid) !== name) namesWithoutSuffix.delete(uid);
+        if (existing.get(uid)?.name !== name) namesWithoutSuffix.delete(uid);
       }
       for (const uid of queued.keys()) if (!existing.has(uid)) queued.delete(uid);
       for (const uid of pending.keys()) if (!existing.has(uid)) abort(uid);
+      const failedUid = uploadError.value?.uid;
+      if (failedUid != null && existing.get(failedUid)?.status !== 'error')
+        uploadError.value = null;
       if (!existing.has(editingUid.value)) cancelRename();
       startQueued();
     },
@@ -99,14 +111,30 @@ export function useUploadCollection(props, emit) {
       abort(uid);
     }
     if (removed.has(editingUid.value)) cancelRename();
+    if (removed.has(uploadError.value?.uid)) uploadError.value = null;
     update(files.value.filter((file) => !removed.has(file.uid)));
     startQueued();
   }
+  function setNameInput(input) {
+    nameInput = input;
+  }
   // 开始重命名，只把文件名中可编辑的部分放入输入框。
-  function startRename(file) {
+  function startRename(file, button) {
     if (disabled.value) return;
+    editActions = button?.parentElement;
+    renameError.value = '';
     editingUid.value = file.uid;
     draftName.value = file.name.slice(0, file.name.length - suffix.value.length);
+    nextTick(() => nameInput?.focus());
+  }
+  // 输入法选词时不要提交，其他按键仍交给输入框处理。
+  function onRenameKeydown(event) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Enter') saveRename();
+    else cancelRename();
   }
   // 保留已有后缀，无后缀的文件允许使用带点的名称。
   function saveRename() {
@@ -114,7 +142,8 @@ export function useUploadCollection(props, emit) {
     if (disabled.value || !file) return false;
     const base = draftName.value.trim();
     if (!base || /^\.+$/.test(base) || /[\\/\u0000-\u001f]/.test(base)) {
-      errorMessage.value = '请输入有效的文件名称，不能包含路径分隔符。';
+      renameError.value = '请输入有效的文件名称，不能包含路径分隔符。';
+      nameInput?.focus();
       return false;
     }
     const ext = suffix.value;
@@ -132,14 +161,13 @@ export function useUploadCollection(props, emit) {
       namesWithoutSuffix.delete(file.uid);
     }
     patch(file.uid, { name });
-    errorMessage.value = '';
     cancelRename();
     return true;
   }
 
   // 显示错误提示，并将异常和对应文件交给宿主。
-  function fail(cause, file) {
-    errorMessage.value = getErrorMessage(cause, '上传失败');
+  function fail(cause, file, uid) {
+    uploadError.value = { uid, message: getErrorMessage(cause, '上传失败') };
     emit('error', cause, file);
   }
   // 按 uid 将变更合入最新列表中的附件，保留其他字段。
@@ -188,7 +216,7 @@ export function useUploadCollection(props, emit) {
     } catch (cause) {
       if (!signal.aborted) {
         patch(uid, { status: 'error', error: cause });
-        fail(cause, file);
+        fail(cause, file, uid);
       }
     } finally {
       if (pending.get(uid) === controller) {
@@ -203,7 +231,7 @@ export function useUploadCollection(props, emit) {
   function addFile(file, batch) {
     // Ant 只负责打开文件选择器。列表及请求由此处统一维护。
     if (disabled.value) return Upload.LIST_IGNORE;
-    if (!batch || batch[0] === file) errorMessage.value = '';
+    if (!batch || batch[0] === file) uploadError.value = null;
     try {
       if (file.size === 0) throw new Error(file.name + ' 为 0 B，请选择有内容的文件。');
       const check = validateFile(file, { accept: props.accept, maxSizeMB: props.maxSizeMb });
@@ -244,6 +272,8 @@ export function useUploadCollection(props, emit) {
     editingUid,
     draftName,
     suffix,
+    setNameInput,
+    onRenameKeydown,
     startRename,
     saveRename,
     cancelRename,

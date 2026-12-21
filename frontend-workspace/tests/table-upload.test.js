@@ -81,6 +81,27 @@ describe('表格上传', () => {
     expect(batch.element.disabled).toBe(true);
   });
 
+  it('提交搜索后只保留匹配的勾选项，批量删除不误删已隐藏的文件', async () => {
+    const wrapper = mountTable({}, { search: searchAsYouType });
+    const first = wrapper.get('tr[data-row-key="1"] input[type="checkbox"]');
+    expect(first.attributes('aria-label')).toContain('归档材料1.pdf');
+    await first.setValue(true);
+    await wrapper.get('tr[data-row-key="2"] input[type="checkbox"]').setValue(true);
+    await wrapper.get('input[aria-label="搜索文件"]').setValue('材料2');
+    const remove = wrapper.get('button.ant-btn-primary.ant-btn-dangerous');
+    expect(remove.text()).toContain('（1）');
+    await remove.trigger('click');
+    await flushPromises();
+    expect(wrapper.props('fileList').map((file) => file.uid)).toEqual([
+      '1',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+    ]);
+  });
+
   it('文件行可预览、编辑名称、取消和删除，后缀保持只读，操作文字和图标可替换', async () => {
     const original = { ...documents(1)[0], name: '年度.报告.PDF', data: { id: 42 } };
     const wrapper = mountTable(

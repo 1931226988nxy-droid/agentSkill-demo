@@ -32,10 +32,9 @@
             v-model:value="draftName"
             aria-label="文件名称"
             size="small"
-            autofocus
+            :ref="setNameInput"
             :disabled="disabled"
-            @keydown.enter="finishRenameFromKey($event, saveRename)"
-            @keydown.esc="finishRenameFromKey($event, cancelRename)"
+            @keydown="onRenameKeydown"
           >
             <template v-if="suffix" #addonAfter>{{ suffix }}</template>
           </Input>
@@ -87,7 +86,8 @@
               :aria-label="labels.edit + ' ' + file.name"
               :title="labels.edit"
               :disabled="disabled"
-              @click="startRename(file)"
+              data-edit
+              @click="startRename(file, $event.currentTarget)"
             >
               <slot name="edit-icon" :file="file"><EditOutlined /></slot>
             </button>
@@ -143,20 +143,14 @@ const {
   editingUid,
   draftName,
   suffix,
+  setNameInput,
+  onRenameKeydown,
   startRename,
   saveRename,
   cancelRename,
   errorMessage,
   preview,
 } = useUploadCollection(props, emit);
-
-// 处理回车保存或 Esc 取消，输入法选词期间忽略这次按键。
-function finishRenameFromKey(event, action) {
-  if (event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  event.stopPropagation();
-  action();
-}
 
 const ImageThumbnail = defineComponent({
   props: { file: { type: Object, required: true } },

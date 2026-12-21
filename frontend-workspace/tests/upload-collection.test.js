@@ -271,6 +271,31 @@ it('适配器失败只标记对应文件，错误和原始文件回传给调用�
   expect(wrapper.emitted('success')).toBeUndefined();
 });
 
+it('改名错误只跟随当前编辑项，取消或切换后仍能看到其他附件的上传错误', async () => {
+  const original = { uid: '1', name: '原稿.pdf' };
+  const { collection, requests, wrapper } = mountCollection({ fileList: [original] });
+  collection.addFile(pdf('失败.pdf', '1'));
+  requests[0].reject(new Error('附件上传失败'));
+  await flushPromises();
+  const failed = collection.files.value[1];
+  collection.startRename(original);
+  collection.draftName.value = '../目录';
+  expect(collection.saveRename()).toBe(false);
+  expect(collection.errorMessage.value).toContain('有效的文件名称');
+  collection.cancelRename();
+  expect(collection.errorMessage.value).toBe('附件上传失败');
+  collection.startRename(original);
+  collection.draftName.value = '';
+  expect(collection.saveRename()).toBe(false);
+  collection.startRename(failed);
+  expect(collection.errorMessage.value).toBe('附件上传失败');
+  collection.draftName.value = '重试';
+  expect(collection.saveRename()).toBe(true);
+  expect(collection.errorMessage.value).toBe('附件上传失败');
+  await wrapper.setProps({ fileList: [original] });
+  expect(collection.errorMessage.value).toBe('');
+});
+
 it('类型与大小不合规的文件在发起请求前被拒绝，同批其余有效文件仍可上传', async () => {
   const { collection, requests, upload, wrapper } = mountCollection({
     accept: '.pdf',
