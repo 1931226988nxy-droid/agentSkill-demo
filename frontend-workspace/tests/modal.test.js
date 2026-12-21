@@ -220,3 +220,26 @@ it('标题内的输入框保留默认行为，其他触点不能移动或结束�
   await nextTick();
   expect(position.style.transform).toContain('translate(30px, 0px)');
 });
+
+it('窗口缩放时停止当前拖拽，并允许在新窗口尺寸下重新拖拽', async () => {
+  wrapper = mount(KitModal, { props: { open: true } });
+  await flushPromises();
+  const position = document.querySelector('.kit-modal-position');
+  position.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 400 });
+  const title = document.querySelector('.kit-modal-title');
+  title.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100 }));
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 175 }));
+  await nextTick();
+  expect(position.style.transform).toContain('translate(75px, 0px)');
+
+  window.dispatchEvent(new Event('resize'));
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 210 }));
+  await nextTick();
+  expect(position.style.transform).toContain('translate(0px, 0px)');
+
+  title.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100 }));
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 125 }));
+  window.dispatchEvent(new MouseEvent('pointerup'));
+  await nextTick();
+  expect(position.style.transform).toContain('translate(25px, 0px)');
+});

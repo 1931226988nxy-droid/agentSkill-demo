@@ -108,6 +108,8 @@ function startDrag(event) {
   window.addEventListener('pointermove', moveDrag);
   window.addEventListener('pointerup', stopDrag);
   window.addEventListener('pointercancel', stopDrag);
+  // 视口改变后原有位移可能把弹窗推出屏幕，交给 Ant 按新尺寸重新定位。
+  window.addEventListener('resize', resetPosition);
 }
 
 // 按指针位移更新弹窗位置，同时限制移动范围。
@@ -150,15 +152,16 @@ watch(
   { flush: 'sync' },
 );
 
-// 重新打开和切换全屏可能发生在同一轮更新，只需复位一次。
-watch([() => props.open, fullscreen], ([open]) => {
+function resetPosition() {
   stopDrag();
-  if (open) {
+  window.removeEventListener('resize', resetPosition);
+  if (props.open) {
     offset.x = 0;
     offset.y = 0;
   }
-});
+}
 
-// 指针可能已移出标题或弹窗。事件监听挂在 window，组件卸载也需清理。
-onBeforeUnmount(stopDrag);
+// 重新打开和切换全屏可能发生在同一轮更新，只需复位一次。
+watch([() => props.open, fullscreen], resetPosition);
+onBeforeUnmount(resetPosition);
 </script>

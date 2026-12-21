@@ -82,6 +82,30 @@ test('openModal 传入 props、自定义回调，支持拖拽与全屏', async (
   await expect(page.getByRole('status')).toHaveText('已保存：回调成功');
 });
 
+test('弹窗拖到窗口边缘后缩窄视口，仍可编辑并保存', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.getByRole('button', { name: '打开弹窗', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const name = dialog.getByLabel('名称', { exact: true });
+  await name.fill('未保存的内容');
+  const title = dialog.locator('.kit-modal-title-text');
+  await title.hover();
+  await page.mouse.down();
+  await page.mouse.move(0, 200);
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await dialog.locator('.kit-modal-position').boundingBox()).x)
+    .toBeLessThan(1);
+
+  await page.setViewportSize({ width: 640, height: 900 });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(name).toHaveValue('未保存的内容');
+  const save = dialog.getByRole('button', { name: '保存内容', exact: true });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(page.getByRole('status')).toHaveText('已保存：未保存的内容');
+});
+
 test('窄屏分类可收起，内容不溢出视口', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 900 });
   await page.getByRole('button', { name: '切换分类', exact: true }).click();
