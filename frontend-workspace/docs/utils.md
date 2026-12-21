@@ -28,6 +28,8 @@
 
 返回 request(path,{method,query,body,headers,signal,timeout,responseType,...fetchOptions})。
 responseType 为 json（默认）、text、blob 或 response。204 在解析模式下返回 null，成功的 HEAD 请求和 205 响应在 JSON 模式下也返回 null。HTTP 错误抛出 `HttpError`，包含 status、details 和 message。
+
+成功响应的 JSON 格式异常时抛出带通用文案的 `SyntaxError`，解析异常保留在 `cause`，不要把它的原始消息展示到页面。读取期间取消请求仍会抛出原来的取消异常。
 `request<T>()` 的响应泛型只用于 JSON。text/blob/response 模式分别推导 string/Blob/Response，不接受业务对象泛型；动态 responseType 返回 unknown，由调用方按实际模式收窄。response 模式的 204 保留原始 Response。
 `query` 追加在已有查询参数之后、`#` 片段之前。例如 `/items?sort=id#list` 传入 `{ page: 2 }` 后得到 `/items?sort=id&page=2#list`。数组使用重复键，保留 `0` 和 `false`，省略 `null` 和 `undefined`。
 

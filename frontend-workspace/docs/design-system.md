@@ -30,7 +30,7 @@ npm run test:visual
 
 测试使用锁文件指定的 Chromium、1440×1000 默认视口和本地 Noto Sans SC 字体。树表的窄屏用例为 640×900，上传交互用例为 390×840。截图禁用动画，最多允许 1% 像素差异以容纳跨系统栅格化差异。CI 基线缺失或超出差异阈值时失败，不自动创建/接受截图。浏览器版本或字体升级也需要审核基线。
 
-有意修改视觉时先运行 `npm run test:visual` 查看差异，再运行 `npm run test:visual:update` 生成新截图。人工检查新图和 diff 后，与样式变更一起提交；不可仅为清除失败而更新。首次基线在 Windows Chromium 生成并目视检查；Ubuntu 的实际渲染结果以首次 CI 运行和附件为准。
+首次基线在 Windows Chromium 生成并目视检查。Windows 与 Linux 的字形边缘可能略有差异，最终以 Ubuntu 24.04 的 CI 结果为准。先看报告中的实际截图和差异图，确认布局、文字和焦点是否符合预期。只有计划内的视觉变化才运行 `npm run test:visual:update`，目视审核后随样式变更提交。
 
 覆盖率只统计 `src` 中的 JS/Vue 源码，包含未执行文件，重导出入口没有可执行语句。初始全局阈值为 statements 80%、branches 70%、functions 70%、lines 85%，后续结合报告和关键行为逐步提高。HTML/LCOV 报告在 `coverage`，浏览器 HTML 报告在 `playwright-report`。
 

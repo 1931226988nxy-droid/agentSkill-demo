@@ -33,7 +33,7 @@ description: "在使用 frontend-kit 的 Vue 3 和 Ant Design Vue 项目中开�
 
 - 修改公共包时更新相关 API 文档、公开类型、行为测试及根目录 CHANGELOG 的 Unreleased 记录。运行 `npm run quality` 和 `npm run build:preview`。
 - 改组件或主题时加跑 `npm run test:browser` 和 `npm run test:visual`，按 `docs/design-system.md` 目视核对截图变更。
-- 改包导出、Vite 配置、对等依赖或样式入口时加跑 `npm run check:consumer`。
+- 改包导出、打包范围、Vite 配置、对等依赖或样式入口时加跑 `npm run check:consumer`。升级 Ant 时按包内 `docs/enterprise-playbook.md` 核对禁用状态和语言包。
 
 收到 **同步公共组件库 skill** 时，先核对公开导出与 API 文档。清单只同步名称和路径，属性、默认值、事件或插槽变化还需核对并更新相关参考文档和示例。运行 `npm run sync:skill` 后检查生成的[清单](references/library-catalog.md)，最后运行 `npm run quality`。
 

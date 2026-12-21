@@ -12,4 +12,4 @@
 
 ## 正式交付
 
-按包内 `docs/enterprise-playbook.md` 从独立检出目录构建，固定已审核的完整 Git SHA，记录版本和应用验证结果。已上线页面需要重新构建和部署。
+公共库通过 `codex/develop → main` 的 PR 验收，在通过验证的合并提交上打版本标签。应用按包内 `docs/enterprise-playbook.md` 从独立目录构建，固定标签对应的完整 Git SHA，记录版本和验证结果。已上线页面需要重新构建和部署。

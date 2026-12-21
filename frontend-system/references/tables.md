@@ -18,6 +18,7 @@
 ## 查询与交互
 
 - `#actions` 放业务按钮，`#search` 只放查询字段。表格自带表单和查询按钮，勿嵌套 `KitQueryBar` 或 `Form`。两个插槽都接收 `{ form, onSearch, getData }`。筛选值用普通 JSON，日期先转字符串。
+- TypeScript 渲染函数的回调使用具体业务字段时写 `h(KitTable<Row, Query>, props)`，在 `initialQuery` 提供必填条件。
 - 表格实例的 `onSearch()` 提交草稿，`getData()` 按当前 `initialQuery` 重置，都从首页查询。翻页沿用已提交条件。实例无 `refresh()`。
 - 内置请求失败触发 `@request-error`。默认空状态和旧结果提示中的“重试”沿用原页及已提交条件，保留未提交的输入。
 - 切换 `requestKey` 清空非受控勾选，仅内置 `request` 会取消旧请求并从首页加载。应用同步清理受控 `selectedRowKeys` 和批量操作数据，筛选或切换树节点后也要清理失效选择。

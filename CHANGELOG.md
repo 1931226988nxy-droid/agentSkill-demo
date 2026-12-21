@@ -4,14 +4,17 @@
 
 ## Unreleased
 
-### 交付状态
+## 0.3.0 — 2026-12-21
 
-当前源码包版本为 `0.3.0`，以下改动尚未发布。正式交付时按[版本与跨电脑交付约定](frontend-workspace/docs/enterprise-playbook.md#版本与跨电脑交付)记录实际版本、完整提交 SHA、标签和使用项目的验证结果。
+首次版本标记以 [v0.3.0](https://github.com/1931226988nxy-droid/agentSkill-demo/tree/v0.3.0) 为准。获取标签后可用 `git rev-parse 'v0.3.0^{commit}'` 查出完整提交 SHA。应用按[交付约定](frontend-workspace/docs/enterprise-playbook.md#版本与跨电脑交付)固定源码。此版本不发布到 npm。
 
 ### 本次升级注意事项
 
 - 复用 `KitUpload` 时设置 `recordKey`，换记录后忽略旧目录的迟到文件。分批校验同时完成时保留上限内的全部附件，单选时保留最后选择且通过校验的文件。表格和图片上传支持 `concurrency`，每个控件默认并发 4 个文件。
-- `KitFormModal` 默认拦截未完成或失败的附件，关闭时取消剩余任务。仅监听上传成功时也会检查在途请求。开启 `allowIncompleteUploads` 后，仅上传进度变化不会中断草稿保存。保存和下载适配器自身的超时会反馈失败。
+- `KitFormModal` 默认拦截未完成的任务和列表中的失败附件，关闭时取消剩余任务。`KitUpload` 要拦截失败项需绑定文件列表。开启 `allowIncompleteUploads` 后，上传进度和本地缩略图的变化不会中断草稿保存。保存和下载适配器自身的超时会反馈失败。
+- `KitProvider.messages` 支持按需覆盖查询、重试、保存、取消和状态提示。表格空态和附件按钮仍用 `emptyText` 和 `actionLabels`。
+- 附件表格提交查询后只保留匹配项的勾选，仍支持跨页删除。文件复选框带有文件名。表格和图片改名后焦点返回编辑按钮。
+- 修复弹窗拖拽后缩小窗口不可见、树根节点在搜索期间返回后重复加载的问题。普通 JSON 请求解析失败不再把响应片段显示到页面。
 - `KitDownload` 按点击时的文件信息下载。新增 `parseDownloadResponse`，拒绝空内容及约定的 JSON 错误。JSON 解析失败时不展示响应正文。
 - 请求客户端支持 `notifyError`，异步提示失败后组件仍可显示安全文案。等待提示时支持取消和超时，同源 401 鉴权通知不再等待提示完成。
 - `KitTable` 临时隐藏勾选列会保留选择，切换 `requestKey` 时重置原生表格和非受控勾选。受控勾选仍由应用管理。新增 `request-error`，同页刷新失败提示旧数据。修复同步取消回调重查时旧结果覆盖新查询的问题。
@@ -23,6 +26,7 @@
 
 - `KitTable` 移除外部供数的 `@retry` 事件，由页面调用 `query.refresh()` 重试原页。`KitTableUpload` 的搜索插槽移除 `keyword` 和 `search(value)`，改用 `form.keyword` 和 `onSearch()`。
 - `KitTable<Row, Query>` 存在必填查询条件时必须提供 `initialQuery`，分页器负责的 `page` 和 `pageSize` 除外。搜索、操作和单元格插槽保留业务字段类型，附件表格的 `form.keyword` 为字符串。
+- 回调依赖特定业务字段时使用 `h(KitTable<Row, Query>, props)`。`KitTableUpload.initialQuery` 只接受普通 JSON 字段。`KitFormModal` 类型移除实际已由内部控制的 `keyboard`、`closable`、`maskClosable`、`okText` 和 `cancelText`。
 - `KitUpload` 类型移除无效的 `defaultFileList`、`headers`、`method`、`withCredentials` 及废弃的 `remove`。回显用 `fileList`，移除前检查用 `onRemove`，请求配置交给 `upload`。
 - `KitUpload` 的 `maxCount` 同时限制列表和实际请求，超限文件不上传。移除 `strictMaxCount` 和原生 `data`、`transformFile` 回调。校验用 `beforeUpload`，文件转换和请求参数在 `upload` 中处理。
 - `KitDownload` 的请求和 `parseDownloadResponse` 统一使用原始 `Response`。已有 `Blob` 或 `File` 时调用 `downloadBlob(blob, filename)`。
@@ -31,7 +35,7 @@
 - `0.3.0` 从公共入口移除 `KitAppShell` 和 `KitAppShellProps`。已有项目将布局放入自己的组件目录，可参考[预览外壳](frontend-workspace/playground/PreviewAppShell.vue)。菜单、权限、顶栏和页签由应用维护。
 - 公共 CSS 变量统一加 `kit-` 前缀，例如将 `--color-primary` 改为 `--kit-color-primary`。顶栏渐变、侧栏尺寸和页面间距归入预览。依赖满屏布局的应用需自行设置页面高度和背景。详见[主题与布局说明](frontend-workspace/docs/theme.md)。
 
-- 源码包定名为 `frontend-kit`，版本升至 `0.2.0`。公共组件及其类型统一使用 `Kit` 前缀，样式类使用 `.kit-*` 前缀，Vite 配置入口为 `frontend-kit/vite` 的 `kitLiveViteConfig`。见[接入说明](使用说明.md#接入其他前端项目)。
+- 源码包定名为 `frontend-kit`。公共组件及其类型统一使用 `Kit` 前缀，样式类使用 `.kit-*` 前缀，Vite 配置入口为 `frontend-kit/vite` 的 `kitLiveViteConfig`。见[接入说明](使用说明.md#接入其他前端项目)。
 
 ### 新增
 

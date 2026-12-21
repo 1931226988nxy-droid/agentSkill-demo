@@ -8,6 +8,15 @@
 `theme` 与默认的 token 和组件主题配置合并。`locale` 默认使用中文。`size` 支持 `small`、`middle`、`large`，默认为 `small`。默认插槽包裹应用。
 主题 CSS 只需导入一次；浏览器挂载前读取 CSS 变量。SSR 不读取 document，但完整 SSR 样式方案需项目另行配置。
 
+`locale` 设置 Ant 自带文案。`messages` 覆盖当前 Provider 下的公共组件文案，例如 `<KitProvider :messages="{ search: '检索', save: '提交申请' }">`。未填写或空白的键沿用中文默认值。表格普通空态仍用 `emptyText` 或同名插槽，附件按钮用 `actionLabels`。
+
+| 使用位置           | 文案键                                                                          |
+| ------------------ | ------------------------------------------------------------------------------- |
+| 查询栏、表格与树   | `search`、`reset`、`retry`、`treeNoMatch`                                       |
+| 表格加载与刷新失败 | `loadFailed`、`refreshFailed`（后接错误原因）、`retryLater`（无安全原因时使用） |
+| 表单保存与校验     | `save`、`cancel`、`saveFailed`、`draftChanged`、`uploadPending`、`uploadFailed` |
+| 放弃编辑           | `discardPrompt`、`discard`、`continueEditing`                                   |
+
 ## KitPagePanel / KitQueryBar
 
 - `KitPagePanel` 按内容决定高度。可传 `title` 或使用 `header`、`breadcrumb`、`extra` 和默认插槽。仅提供 `extra` 时也会显示操作区。
@@ -37,7 +46,9 @@
 
 使用内置 `request` 时，切换项目或接口可更新 `requestKey`（字符串或数值）。键变化会清空旧行和总数，取消旧请求，按当前 `initialQuery` 从第一页加载。仅更新函数引用时沿用当前查询。查询字段使用普通 JSON，日期对象先转成接口约定的字符串。切换页码、页容量或筛选条件时清空旧行。
 
-同一来源临时隐藏勾选列会保留非受控选择。切换 `requestKey` 时重新初始化原生表格的筛选、排序和展开状态。已有非受控勾选会清空，即使勾选列暂时隐藏，也会调用一次原有的 `rowSelection.onChange([], [])`。若应用传了 `selectedRowKeys`，切换项目时应同步清理自己的勾选键和批量操作数据。TypeScript 渲染函数可以使用 `h(KitTable<Row, Query>, props)` 校验行和查询参数。
+同一来源临时隐藏勾选列会保留非受控选择。切换 `requestKey` 时重新初始化原生表格的筛选、排序和展开状态。已有非受控勾选会清空，即使勾选列暂时隐藏，也会调用一次原有的 `rowSelection.onChange([], [])`。若应用传了 `selectedRowKeys`，切换项目时应同步清理自己的勾选键和批量操作数据。
+
+TypeScript 渲染函数的回调依赖具体业务字段时，使用 `h(KitTable<Row, Query>, props)`，并在 `initialQuery` 中提供必填条件。未指定业务泛型的回调不能假定一定存在字符串类型的 `keyword`。
 
 当前 `request` 失败时保留输入，通过 `@request-error` 传出原始异常。已取消或过期请求不会触发该事件。无行时默认显示“加载失败”。同条件、同页刷新失败时保留旧行，并标明当前显示上次查询结果。请求层已提示的错误原因不会重复展示。
 
@@ -199,9 +210,9 @@ async function upload(file, { signal, onProgress }) {
 
 编辑时可以修改最后一个扩展名前的名称。以 `设计稿.v2.png` 为例，输入框可修改 `设计稿.v2`，右侧保留 `.png`。无后缀的 `会议纪要` 改为 `会议纪要.v2` 后，在当前列表中仍可继续改为 `会议纪要.v3` 或恢复原名。
 
-Enter 保存，Esc 取消。图片卡上的对勾和叉号执行相同操作。改名和删除通过 `update:fileList` 更新列表，应用可按需持久化这些修改。
+编辑时聚焦文件名输入框。Enter 保存，Esc 取消，完成后焦点回到对应的编辑按钮。图片卡上的对勾和叉号执行相同操作。改名和删除通过 `update:fileList` 更新列表，应用可按需持久化这些修改。
 
-`KitTableUpload` 基于 `KitTable`，显示序号、文件名称、大小和操作，支持勾选后跨页批量删除。默认每页 5 条，可用 `defaultPageSize` 指定初始页容量。传入 `:initial-query="{ keyword: '合同' }"` 可配置初始文件名筛选。组件 ref 的 `onSearch()` 提交草稿，`getData()` 恢复当前初始条件并回到第一页。以下插槽可独立使用。
+`KitTableUpload` 基于 `KitTable`，支持在同一筛选结果内跨页勾选和批量删除。输入草稿不会改变勾选，提交查询后仅保留匹配的文件。默认每页 5 条，可用 `defaultPageSize` 指定初始页容量。传入 `:initial-query="{ keyword: '合同' }"` 可配置初始文件名筛选。查询值需为普通 JSON，TypeScript 具名接口缺少索引签名时可传 `initialQuery: { ...query }`。组件 ref 的 `onSearch()` 提交草稿，`getData()` 恢复当前初始条件并回到第一页。以下插槽可独立使用。
 
 | 插槽          | 默认效果             | 参数                                                                                                         |
 | ------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -252,13 +263,13 @@ v-model:open、title、initialValues（普通 JSON 数据）、rules（Ant Form 
 校验和保存期间表单暂停交互，自定义字段也可以读取 `loading`。成功后触发 `saved(result, values)`，其中 `values` 是本次提交的数据。若模型仍与提交时一致则关闭；期间若有异步回填的新值，则保留弹窗供继续保存。失败时保留内容并显示错误，取消有改动的表单需确认。
 submit 必须返回真实接口 Promise，不要写成只 emit 一个异步事件而无法等待。
 
-字段校验失败时，弹窗会滚动到当前表单内第一个可见的错误项。默认情况下，已挂载的公共上传控件仍有附件在校验、排队、上传或上传失败时，点击保存会立即提示并阻止提交。处理完附件后提示自动消失，需再次点击保存。普通上传的数量限制见 [KitUpload](#kitupload)。
+字段校验失败时，弹窗会滚动到当前表单内第一个可见的错误项。默认情况下，有附件在校验、排队、上传或列表中仍有失败项时，保存会被拦截。处理完附件后需再次保存。`KitUpload` 仅监听成功事件时只能跟踪在途任务，需要拦截失败项时请绑定 `v-model:file-list`。数量限制见 [KitUpload](#kitupload)。
 
 已有附件可以省略 `status`。只有允许先存草稿的页面才需要设置 `allowIncompleteUploads`。应用在 `submit` 中提取接口需要的附件 ID 和元数据。关闭弹窗会取消剩余上传并清空队列。
 
-仅改变对象键顺序不会触发未保存提醒。开启 `allowIncompleteUploads` 后，上传中的文件只更新 `percent` 不会打断保存，提交值仍包含当时的进度。异步校验期间若业务字段、附件状态或数组顺序发生变化，会提示确认后再次保存。切换记录、关闭或卸载弹窗后忽略旧结果，当前保存适配器自身的超时仍会反馈失败。
+仅改变对象键顺序不会触发未保存提醒。开启 `allowIncompleteUploads` 后，本地文件上传期间的进度和缩略图更新不会打断保存，提交值仍是当时的快照。异步校验期间若业务字段、附件状态或数组顺序发生变化，会提示确认后再次保存。切换记录、关闭或卸载弹窗后忽略旧结果，当前保存适配器自身的超时仍会反馈失败。
 外部关闭会取消当前提交；重新打开建立新会话。旧请求即使忽略取消信号，也不会关闭新表单或回传旧的 saved/error。后端是否停止处理仍取决于适配器及服务端。
-事件 saved、cancel、error、update:open；非冲突 Modal attrs 可传递；open、onOk、onCancel、confirmLoading 等由本组件管理。
+事件为 `saved`、`cancel`、`error`、`update:open` 和 `update:fullscreen`。弹窗管理确认、取消、加载和关闭方式，不能通过 `keyboard`、`closable`、`maskClosable` 修改。按钮文字用 `KitProvider.messages` 的 `save`、`cancel` 配置。
 
 ## KitModal / openModal / useModal
 

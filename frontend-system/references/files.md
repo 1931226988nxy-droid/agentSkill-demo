@@ -6,7 +6,7 @@
 
 - `KitUpload` 跨记录复用时，更新 `recordKey` 并同步更换列表。业务校验用 `beforeUpload`，文件转换、请求头和凭据由 `upload` 处理。`maxCount` 默认 5，超限文件只报错，不进入上传状态。设为 1 时，新文件通过校验后才替换原文件。
 - `KitTableUpload` 和 `KitImageUpload` 自行管理列表，不透传 `maxCount` 或 `beforeUpload`。两者拒绝空文件、保留改名前的扩展名、继承表单禁用状态。每个控件的 `concurrency` 默认是 4。应用监听 `@preview` 获取文件并打开预览。
-- 附件表格按文件名筛选，在 `#search="{ form }"` 中绑定 `form.keyword`。查询、重置和分页见[表格](tables.md)及包内 `docs/ui.md`。
+- 附件表格在 `#search="{ form }"` 中绑定 `form.keyword`。同一筛选结果可跨页勾选，提交查询后只保留匹配项。查询、重置和分页见[表格](tables.md)。
 - 组件限制用 `accept`、`maxSizeMb`，独立校验用 `validateFile(file, { accept, maxSizeMB })`。服务端仍需校验内容、大小和权限。
 
 ## 请求与下载
