@@ -2,6 +2,7 @@ import { defineComponent, h, useTemplateRef } from 'vue';
 import { Input } from 'ant-design-vue';
 import {
   openModal,
+  KitProvider,
   KitTree,
   KitTreeSelect,
   KitFormModal,
@@ -24,6 +25,12 @@ import { createAntTheme } from 'frontend-kit/theme';
 import { documentImageUrl } from 'frontend-kit/assets';
 import { kitLiveViteConfig } from 'frontend-kit/vite';
 import { KitModal } from 'frontend-kit';
+
+h(KitProvider, { messages: { search: '查找', treeNoMatch: '没有匹配结果' } });
+// @ts-expect-error 仅允许覆盖组件库定义的文案键。
+h(KitProvider, { messages: { emptyHint: '没有匹配结果' } });
+// @ts-expect-error 文案值必须是字符串。
+h(KitProvider, { messages: { retry: false } });
 
 const Editor = defineComponent({
   props: { name: { type: String, required: true } },
@@ -107,9 +114,14 @@ const managedTable: KitTableProps<Person, PersonQuery> = {
     return { items: [{ id: page * pageSize, name: keyword }], total: 1 };
   },
 };
-// 真实传给 Vue，避免只验证独立的 props 对象。
-h(KitTable, managedTable);
-h(KitTable, { initialQuery: managedTable.initialQuery, request: managedTable.request });
+// 默认调用只保证请求包含分页字段。
+h(KitTable, {
+  request: async ({ page, pageSize }) => ({ items: [{ id: page * pageSize }], total: 1 }),
+});
+// @ts-expect-error 没有初值时，不能调用要求 keyword 必填的请求。
+h(KitTable, { request: managedTable.request });
+// @ts-expect-error 未指定泛型时也不能把数字传给依赖字符串的请求。
+h(KitTable, { initialQuery: { keyword: 123 }, request: managedTable.request });
 h(KitTable<Person, PersonQuery>, managedTable);
 // @ts-expect-error 首查必须提供必填的 keyword。
 h(KitTable<Person, PersonQuery>, { request: managedTable.request });
@@ -136,7 +148,6 @@ const optionalTable: KitTableProps<Person, OptionalQuery> = {
   initialQuery: optionalQuery,
   filterRow: (record, query) => record.name.includes(query.keyword ?? ''),
 };
-h(KitTable, optionalTable);
 h(KitTable<Person, OptionalQuery>, optionalTable);
 h(KitTable<Person, OptionalQuery>, { filterRow: optionalTable.filterRow });
 interface PagedQuery extends OptionalQuery {
@@ -275,12 +286,16 @@ const imageUpload: KitImageUploadProps = {
 };
 boundModal.openModal({ component: KitImageUpload, props: imageUpload });
 openModal({ component: KitTableUpload, props: { ...imageUpload, pagination: false } });
-h(KitTableUpload, { ...imageUpload, initialQuery: optionalQuery });
+// 展开具名接口，让 TypeScript 按实际字段检查 JSON 值。
+h(KitTableUpload, { ...imageUpload, initialQuery: { ...optionalQuery } });
 h(KitTableUpload, { ...imageUpload, initialQuery: { keyword: '', category: 'DOC' } });
 // @ts-expect-error 文件名关键字必须是字符串。
 h(KitTableUpload, { ...imageUpload, initialQuery: { keyword: 123 } });
 // @ts-expect-error 额外字段也必须是 JSON 数据。
 h(KitTableUpload, { ...imageUpload, initialQuery: { keyword: '', date: new Date() } });
+const invalidFileQuery = { keyword: '', folderId: 1n };
+// @ts-expect-error 通过变量传值时也要校验额外字段。
+h(KitTableUpload, { ...imageUpload, initialQuery: invalidFileQuery });
 type PagerSlot = NonNullable<InstanceType<typeof KitTableUpload>['$slots']['pagination']>;
 const customPager: PagerSlot = ({ page, pageSize, changePage }) => {
   changePage({ page: page + 1, pageSize });
@@ -313,6 +328,16 @@ const form: KitFormModalProps = {
 };
 // @ts-expect-error 弹窗开关由 open 控制。
 form.visible = true;
+// @ts-expect-error 编辑弹窗根据保存状态控制 Esc 和关闭按钮。
+form.keyboard = false;
+// @ts-expect-error 保存期间不能通过关闭按钮退出。
+form.closable = true;
+// @ts-expect-error 编辑弹窗禁止点击遮罩关闭。
+form.maskClosable = true;
+// @ts-expect-error 编辑弹窗自行提供保存和取消文案。
+form.okText = '提交';
+// @ts-expect-error 编辑弹窗自行提供取消文案。
+form.cancelText = '返回';
 const formElement = useTemplateRef<InstanceType<typeof KitFormModal>>('editor');
 formElement.value?.formRef?.validate();
 formElement.value?.model.title;
