@@ -1,55 +1,60 @@
 <template>
   <div class="kit-table">
+    <LocalBreakpoints v-if="observeBreakpoints" />
     <div v-if="$slots.actions || $slots.search" class="kit-table__toolbar">
       <div v-if="$slots.actions" class="kit-table__actions">
-        <slot name="actions" :form="form" :on-search="onSearch" :get-data="getData" />
+        <slot name="actions" :form="form" :on-search="submitSearch" :get-data="resetAndSearch" />
       </div>
       <Form
         v-if="$slots.search"
         class="kit-table__search"
         layout="inline"
         :model="form"
-        @finish="onSearch"
+        @finish="submitSearch"
       >
-        <slot name="search" :form="form" :on-search="onSearch" :get-data="getData" />
-        <Button type="primary" html-type="submit">查询</Button>
+        <slot name="search" :form="form" :on-search="submitSearch" :get-data="resetAndSearch" />
+        <Button type="primary" html-type="submit">{{ messages.search }}</Button>
       </Form>
     </div>
     <Alert
-      v-if="visibleError"
-      type="error"
+      v-if="refreshMessage"
+      class="kit-table__refresh-error"
+      type="warning"
       show-icon
-      :message="visibleError.message || String(visibleError)"
-      class="kit-table-error"
+      :message="refreshMessage"
     >
-      <template #action><Button size="small" @click="retry">重试</Button></template>
+      <template #action>
+        <Button size="small" @click="query.refresh">{{ messages.retry }}</Button>
+      </template>
     </Alert>
     <Table
+      :key="requestKey"
       ref="tableRef"
       v-bind="{ size: 'small', bordered: true, ...$attrs }"
-      :columns="columns"
+      :columns="isClient ? localTable.columns : columns"
       :data-source="rows"
       :row-key="rowKey"
+      :row-selection="selection"
       :pagination="clientPagination"
-      :loading="props.loading || (request && loading)"
-      @change="tableChange"
+      :loading="props.loading || (request && requestLoading)"
+      @change="handleTableChange"
     >
       <template v-for="name in antSlotNames()" #[name]="scope">
         <slot :name="name" v-bind="scope || {}" />
       </template>
       <template v-if="$slots.bodyCell" #bodyCell="scope">
-        <slot
-          name="bodyCell"
-          v-bind="scope"
-          :row-number="(pagination ? (page - 1) * pageSize : 0) + scope.index + 1"
-        />
+        <slot name="bodyCell" v-bind="scope" :row-number="rowOffset + scope.index + 1" />
       </template>
       <template v-if="!$slots.emptyText" #emptyText>
-        <Empty :description="emptyText" />
+        <Empty :description="emptyDescription">
+          <template v-if="request && requestError && !rows.length" #default>
+            <Button @click="query.refresh">{{ messages.retry }}</Button>
+          </template>
+        </Empty>
       </template>
     </Table>
     <slot
-      v-if="pagination && (!local || resultTotal > 0 || $slots.pagination)"
+      v-if="pagination && (!isClient || resultTotal > 0 || $slots.pagination)"
       name="pagination"
       :page="page"
       :page-size="pageSize"
@@ -68,9 +73,27 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUpdate, onMounted, ref, shallowRef, toRaw, useSlots, watch } from 'vue';
-import { Alert, Button, Empty, Form, Table } from 'ant-design-vue';
+import {
+  computed,
+  onBeforeUnmount,
+  onBeforeUpdate,
+  onMounted,
+  ref,
+  shallowRef,
+  toRaw,
+  useSlots,
+  watch,
+} from 'vue';
+import { Alert, Button, Empty, Form, Grid, Table } from 'ant-design-vue';
 import KitPagination from './KitPagination.vue';
+import { getErrorMessage } from './internal/errorMessage.js';
+import { useTableSelection } from './internal/useTableSelection.js';
+import { useKitMessages } from './internal/messages.js';
+import {
+  hasResponsiveColumn,
+  prepareLocalColumns,
+  visibleFiltersChanged,
+} from './internal/tableColumns.js';
 import { createTableQuery } from '../hooks/useTableQuery.js';
 import { cloneQuery } from '../utils/index.js';
 
@@ -81,7 +104,9 @@ const props = defineProps({
   columns: { type: Array, default: () => [] },
   dataSource: { type: Array, default: () => [] },
   rowKey: { type: [String, Function], default: 'id' },
+  rowSelection: Object,
   request: Function,
+  requestKey: [String, Number],
   initialQuery: { type: Object, default: () => ({}) },
   filterRow: Function,
   page: { type: Number, default: 1 },
@@ -104,195 +129,248 @@ const emit = defineEmits([
   'update:pageSize',
   'page-change',
   'change',
-  'retry',
   'search',
+  'request-error',
 ]);
+
+const messages = useKitMessages();
+const tableRef = ref();
 const slots = useSlots();
 const reservedSlots = new Set(['actions', 'search', 'pagination', 'bodyCell']);
 
-const tableRef = ref();
+function antSlotNames() {
+  return Object.keys(slots).filter((name) => !reservedSlots.has(name));
+}
+
+// 查询状态。三种供数方式共用草稿和分页，只有提供 request 时才由表格发请求。
+const hasRequest = computed(() => Boolean(props.request));
+const isClient = computed(() => !hasRequest.value && props.mode === 'client');
+
+const selection = useTableSelection(props);
+
 const { query, cancelRequest } = createTableQuery({
   initialFilters: props.initialQuery,
   pageSize: props.pageSize ?? props.defaultPageSize,
-  // 合并已提交的筛选条件与分页参数，将取消信号单独交给请求函数。
   fetcher: ({ filters, page, pageSize, signal }) =>
     props.request({ ...filters, page, pageSize }, { signal }),
   onPageClamp: (page) => emit('update:page', page),
+  onRequestError: (cause) => emit('request-error', cause),
 });
-const { filters: form, applied, page, pageSize, items, loading, error } = query;
+const {
+  filters: form,
+  applied: submittedFilters,
+  page,
+  pageSize,
+  loading: requestLoading,
+  error: requestError,
+} = query;
 page.value = props.page;
-let hadSearch = Boolean(slots.search);
-// Ant 在全量数据上排序、筛选后切页；公共分页器使用相同的列筛选条件计算总数。
-const columnFilters = shallowRef({});
 
-// 搜索插槽编辑 form 草稿。提交后保存条件快照，后续翻页和重试沿用这份快照。
-async function onSearch() {
-  applied.value = cloneQuery(toRaw(form));
+// 全局提示会自动消失，旧行旁仍需标明数据状态。错误原因只展示一次。
+const refreshMessage = computed(() => {
+  if (!props.request || !query.items.value.length || !requestError.value) return '';
+  const message = getErrorMessage(requestError.value, messages.value.retryLater);
+  return messages.value.refreshFailed + message;
+});
+const emptyDescription = computed(() => {
+  const error = props.request ? requestError.value : props.error;
+  return error ? messages.value.loadFailed : props.emptyText;
+});
+
+onMounted(() => {
+  if (props.request) query.refresh();
+});
+
+// 查询提交当前草稿并回到首页，翻页沿用上次提交的快照。
+async function submitSearch() {
+  submittedFilters.value = cloneQuery(toRaw(form));
   if (page.value !== 1) {
     page.value = 1;
     emit('update:page', 1);
   }
-  if (props.request) await query.refresh();
-  else emit('search', { ...cloneQuery(toRaw(applied.value)), page: 1, pageSize: pageSize.value });
+
+  if (props.request) {
+    await query.refresh();
+    return;
+  }
+  const filters = cloneQuery(toRaw(submittedFilters.value));
+  emit('search', { ...filters, page: 1, pageSize: pageSize.value });
 }
 
-// 按调用时的 initialQuery 重置草稿，同时清除调用方后来增添的字段。
-function getData() {
+// 公开的 getData 按最新初值重置，保留插槽持有的 form 引用。
+function resetAndSearch() {
   for (const key of Object.keys(form)) delete form[key];
   Object.assign(form, cloneQuery(props.initialQuery));
-  return onSearch();
+  return submitSearch();
 }
 
-// 按当前已提交的条件重试。外部供数时通知调用方重新加载。
-function retry() {
-  if (props.request) return query.refresh();
-  emit('retry');
+defineExpose({ tableRef, onSearch: submitSearch, getData: resetAndSearch });
+
+// 移除搜索插槽后，本地列表不应继续按隐藏的条件过滤。
+let hadSearch = Boolean(slots.search);
+onBeforeUpdate(() => {
+  const hasSearch = Boolean(slots.search);
+  if (hadSearch && !hasSearch && isClient.value) resetAndSearch();
+  hadSearch = hasSearch;
+});
+
+// 本地列筛选。仅响应式列可见性依赖断点，移除这类列时一并释放订阅。
+const screens = shallowRef({});
+const canObserveScreens = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+const observeBreakpoints = computed(
+  () => isClient.value && canObserveScreens && hasResponsiveColumn(props.columns),
+);
+const LocalBreakpoints = {
+  setup() {
+    watch(Grid.useBreakpoint(), (value) => {
+      screens.value = value;
+    });
+    onBeforeUnmount(() => {
+      screens.value = {};
+    });
+    return () => null;
+  },
+};
+
+// 本地搜索先筛选完整数组，再由 Ant 应用列筛选、排序和分页。
+const rows = computed(() => {
+  if (props.request) return query.items.value;
+  if (!isClient.value || !props.filterRow) return props.dataSource;
+  return props.dataSource.filter((row) => props.filterRow(row, submittedFilters.value));
+});
+
+const columnFilters = shallowRef({});
+const localTable = computed((previous) => {
+  // Ant 的排序状态可能保留旧列。释放旧行，让旧列的 onFilter 重新按当前记录判断。
+  if (previous) {
+    for (const cache of previous.filterCaches) cache.clear();
+  }
+  const pagedRows = isClient.value && props.pagination ? rows.value : null;
+  return prepareLocalColumns(props.columns, screens.value, columnFilters.value, pagedRows);
+});
+
+function handleTableChange(pager, filters, sorter, extra) {
+  if (extra?.action === 'paginate') return;
+  if (extra?.action === 'filter') {
+    columnFilters.value = { ...columnFilters.value, ...filters };
+  }
+  emit('change', pager, filters, sorter, extra);
 }
 
-// 递归遍历分组列，为本地分页生成行筛选函数。
-// 列筛选按受控值、用户已选值、默认值的顺序取值。同列多选时命中一项即可。
-function collectPredicates(columns, parent = '') {
-  const predicates = [];
-  columns.forEach((column, index) => {
-    const position = parent ? parent + '-' + index : String(index);
-    if (column.children) predicates.push(...collectPredicates(column.children, position));
-    if (!column.onFilter) return;
-    const key =
-      column.key ??
-      (Array.isArray(column.dataIndex) ? column.dataIndex.join('.') : column.dataIndex) ??
-      position;
-    const keys =
-      'filteredValue' in column
-        ? column.filteredValue
-        : key in columnFilters.value
-          ? columnFilters.value[key]
-          : column.defaultFilteredValue;
-    if (!keys?.length) return;
-    const values = new Map();
-    // 递归索引嵌套选项，用字符串键找回 onFilter 需要的原始值和类型。
-    function collectOptions(options) {
-      for (const option of options || []) {
-        values.set(String(option.value), option.value);
-        if (option.children) collectOptions(option.children);
-      }
-    }
-    collectOptions(column.filters);
-    const selected = keys.map((key) => (values.has(String(key)) ? values.get(String(key)) : key));
-    predicates.push((row) => selected.some((value) => column.onFilter(value, row)));
-  });
-  return predicates;
+const resultTotal = computed(() => {
+  if (props.request) return query.total.value;
+  if (!isClient.value) return props.total;
+
+  return props.pagination ? localTable.value.total : rows.value.length;
+});
+
+// 分页。Ant 只负责本地切页，所有模式都由外部分页器展示页码和总数。
+const rowOffset = computed(() => (props.pagination ? (page.value - 1) * pageSize.value : 0));
+const clientPagination = computed(() => {
+  if (!isClient.value || !props.pagination) return false;
+  return {
+    position: ['none'],
+    current: page.value,
+    pageSize: pageSize.value,
+    onChange: changePage,
+  };
+});
+
+// changePage 统一通知这些监听器，避免默认分页器额外触发一次。
+const pagerOptions = computed(() => {
+  const options = { ...props.paginationOptions };
+  for (const key of ['onChange', 'onUpdate:page', 'onUpdate:pageSize']) delete options[key];
+  return options;
+});
+
+function clampLocalPage(requestedPage, size) {
+  const current = Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1;
+  const lastPage = Math.max(1, Math.ceil(resultTotal.value / size));
+  return Math.max(1, Math.min(current, lastPage));
 }
 
-// 同步新页码并触发分页事件。每页条数变化时回到第一页。
-// 本地模式按筛选后总数限制页码，传入 request 时加载目标页。
-function changePage(value, size = pageSize.value) {
-  const nextSize = typeof value === 'number' ? size : value.pageSize;
-  let next = typeof value === 'number' ? value : value.page;
-  if (![next, nextSize].every((n) => Number.isInteger(n) && n > 0)) return;
-  const sizeChanged = nextSize !== pageSize.value;
-  if (sizeChanged) next = 1;
-  if (local.value) next = Math.min(next, Math.max(1, Math.ceil(resultTotal.value / nextSize)));
-  if (next === page.value && !sizeChanged) return;
-  page.value = next;
+function setPagination(nextPage, nextSize) {
+  if (nextPage === page.value && nextSize === pageSize.value) return false;
+  page.value = nextPage;
   pageSize.value = nextSize;
-  const change = { page: next, pageSize: nextSize };
-  emit('update:page', next);
+  return true;
+}
+
+// 默认分页器和自定义插槽都走这里，支持 changePage({ page, pageSize }) 和 changePage(page, size)。
+function changePage(value, size = pageSize.value) {
+  const target = typeof value === 'number' ? { page: value, pageSize: size } : value;
+  const { page: requestedPage, pageSize: nextSize } = target;
+  if (![requestedPage, nextSize].every((n) => Number.isInteger(n) && n > 0)) return;
+
+  const sizeChanged = nextSize !== pageSize.value;
+  let nextPage = sizeChanged ? 1 : requestedPage;
+  if (isClient.value) nextPage = clampLocalPage(nextPage, nextSize);
+  if (!setPagination(nextPage, nextSize)) return;
+
+  const change = { page: nextPage, pageSize: nextSize };
+  emit('update:page', nextPage);
   if (sizeChanged) emit('update:pageSize', nextSize);
-  props.paginationOptions['onUpdate:page']?.(next);
+  props.paginationOptions['onUpdate:page']?.(nextPage);
   if (sizeChanged) props.paginationOptions['onUpdate:pageSize']?.(nextSize);
   props.paginationOptions.onChange?.(change);
   emit('page-change', change);
   if (props.request) query.refresh();
 }
 
-// 记录 Ant 表格的列筛选并转发排序等变化，翻页由公共分页器处理。
-function tableChange(pager, filters, sorter, extra) {
-  if (extra?.action === 'paginate') return;
-  if (extra?.action === 'filter') columnFilters.value = filters;
-  emit('change', pager, filters, sorter, extra);
-}
-
-// 列出可直接透传给 Ant 表格的插槽。
-function antSlotNames() {
-  return Object.keys(slots).filter((name) => !reservedSlots.has(name));
-}
-
-const local = computed(() => !props.request && props.mode === 'client');
-// 选择请求结果或外部行数据，并在本地模式下应用已提交的搜索条件。
-const rows = computed(() => {
-  if (props.request) return items.value;
-  if (local.value && props.filterRow)
-    return props.dataSource.filter((row) => props.filterRow(row, applied.value));
-  return props.dataSource;
-});
-// 取服务端总数，或在本地统计同时满足搜索条件和列筛选的行数。
-const resultTotal = computed(() => {
-  if (!local.value) return props.request ? query.total.value : props.total;
-  const predicates = collectPredicates(props.columns);
-  return predicates.length
-    ? rows.value.filter((row) => predicates.every((test) => test(row))).length
-    : rows.value.length;
-});
-// 剔除 changePage 已经分发的监听器，避免分页器再触发一次。
-const pagerOptions = computed(() => {
-  const options = { ...props.paginationOptions };
-  for (const key of ['onChange', 'onUpdate:page', 'onUpdate:pageSize']) delete options[key];
-  return options;
-});
-// 让 Ant 按排序、筛选后的顺序切页，页码控件由公共分页器渲染。
-const clientPagination = computed(() =>
-  local.value && props.pagination
-    ? {
-        position: ['none'],
-        current: page.value,
-        pageSize: pageSize.value,
-        onChange: changePage,
-      }
-    : false,
-);
-const visibleError = computed(() => (props.request ? error.value : props.error));
-
-// 开始由表格取数时重置查询。切到外部供数时取消在途请求。
+// 同一轮的父级更新只处理一次。替换请求函数本身不代表切换数据源。
 watch(
-  () => Boolean(props.request),
-  (enabled) => {
-    if (enabled) getData();
-    else cancelRequest();
-  },
+  () => ({
+    hasRequest: hasRequest.value,
+    requestKey: props.requestKey,
+    page: props.page,
+    pageSize: props.pageSize,
+  }),
+  syncFromProps,
 );
-// 将外部页码和页容量同步到查询状态。仅变更页容量时回到第一页。
-watch([() => props.page, () => props.pageSize], ([current, size], [previous, previousSize]) => {
-  const nextSize = size === previousSize ? pageSize.value : (size ?? props.defaultPageSize);
-  let next = page.value;
-  if (current !== previous) next = current;
-  else if (nextSize !== pageSize.value) next = 1;
-  if (next === page.value && nextSize === pageSize.value) return;
-  page.value = next;
-  pageSize.value = nextSize;
-  if (next !== current && size !== previousSize) emit('update:page', next);
-  if (props.request) query.refresh();
-});
-// 本地数据或筛选结果减少时，把已越界的页码收回到最后一页。
-watch(
-  [local, resultTotal, pageSize, () => props.pagination],
-  () => {
-    if (local.value && props.pagination && (page.value - 1) * pageSize.value >= resultTotal.value) {
-      changePage(Math.max(1, Math.ceil(resultTotal.value / pageSize.value)));
+
+function syncFromProps(next, previous) {
+  const sourceChanged =
+    next.requestKey !== previous.requestKey || (next.hasRequest && !previous.hasRequest);
+  const pageChanged = next.page !== previous.page;
+  const sizeChanged = next.pageSize !== previous.pageSize;
+  const nextSize = sizeChanged ? (next.pageSize ?? props.defaultPageSize) : pageSize.value;
+
+  if (sourceChanged) {
+    columnFilters.value = {};
+    query.items.value = [];
+    query.total.value = 0;
+    if (next.hasRequest) {
+      setPagination(pageChanged ? next.page : page.value, nextSize);
+      resetAndSearch();
+      return;
     }
+  }
+  if (previous.hasRequest && !next.hasRequest) cancelRequest();
+
+  // 父级同时指定页码和页容量时，以指定页码为准。同步回写不再触发 page-change。
+  let nextPage = page.value;
+  if (pageChanged) nextPage = next.page;
+  else if (nextSize !== pageSize.value) nextPage = 1;
+  if (!setPagination(nextPage, nextSize)) return;
+  if (sizeChanged && nextPage !== next.page) emit('update:page', nextPage);
+  if (next.hasRequest) query.refresh();
+}
+
+// 路由可在加载期间同时恢复页码和筛选。完整数据就绪后才校正越界页码。
+watch(
+  () => {
+    if (!isClient.value || !props.pagination || props.loading) return;
+    return {
+      filters: localTable.value.visibleFilters,
+      page: clampLocalPage(page.value, pageSize.value),
+    };
+  },
+  (next, previous) => {
+    if (!next) return;
+    const filtersChanged = previous && visibleFiltersChanged(previous.filters, next.filters);
+    const nextPage = filtersChanged ? 1 : next.page;
+    if (nextPage !== page.value) changePage(nextPage);
   },
   { immediate: true },
 );
-
-defineExpose({ tableRef, onSearch, getData });
-
-// 传入 request 时，在首次挂载后加载当前页。
-onMounted(() => {
-  if (props.request) query.refresh();
-});
-// 移除搜索插槽时重置本地查询，避免继续按已隐藏的条件过滤。
-onBeforeUpdate(() => {
-  const hasSearch = Boolean(slots.search);
-  if (hadSearch && !hasSearch && local.value) getData();
-  hadSearch = hasSearch;
-});
 </script>

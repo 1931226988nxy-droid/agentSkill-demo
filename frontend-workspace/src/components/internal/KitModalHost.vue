@@ -8,7 +8,15 @@
 </template>
 
 <script setup>
-import { h, onBeforeMount, onBeforeUnmount, shallowReactive, toHandlerKey, camelize } from 'vue';
+import {
+  h,
+  onBeforeMount,
+  onBeforeUnmount,
+  onUnmounted,
+  shallowReactive,
+  toHandlerKey,
+  camelize,
+} from 'vue';
 import KitModal from '../KitModal.vue';
 import { registerModalHost } from '../modalService.js';
 
@@ -47,6 +55,7 @@ function open(options) {
     },
     // 仅在全屏状态改变时更新条目，并将新状态与当前句柄交给回调。
     setFullscreen(value) {
+      if (!entry.open) return;
       const next = Boolean(value);
       if (entry.fullscreen === next) return;
       entry.fullscreen = next;
@@ -100,6 +109,12 @@ onBeforeMount(() => {
 });
 onBeforeUnmount(() => {
   unregister?.();
-  entries.splice(0);
+  for (const entry of entries) entry.open = false;
+});
+// 宿主卸载不会等待退场动画。每个回调独立执行，某个回调抛错也不会中断其余清理。
+onUnmounted(() => {
+  const remaining = entries.splice(0);
+  const callbacks = remaining.map(async (entry) => entry.options.modalProps?.afterClose?.());
+  return Promise.all(callbacks);
 });
 </script>

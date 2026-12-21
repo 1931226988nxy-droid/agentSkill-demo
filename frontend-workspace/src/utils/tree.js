@@ -36,15 +36,20 @@ export function normalizeTree(
   nodes,
   { label = 'title', value = 'key', children = 'children' } = {},
 ) {
-  return (nodes || []).map((node) => ({
-    ...node,
-    title: String(node[label] ?? ''),
-    key: node[value],
-    value: node[value],
-    children: node[children]?.length
-      ? normalizeTree(node[children], { label, value, children })
-      : undefined,
-  }));
+  return (nodes || []).map((node) => {
+    const key = node?.[value];
+    if (typeof key !== 'string' && !Number.isFinite(key))
+      throw new TypeError(`树节点字段 ${value} 必须为字符串或有限数值`);
+    return {
+      ...node,
+      title: String(node[label] ?? ''),
+      key,
+      value: key,
+      children: node[children]?.length
+        ? normalizeTree(node[children], { label, value, children })
+        : undefined,
+    };
+  });
 }
 
 /** 保留匹配节点的祖先；父节点匹配时保留整个分支。 */

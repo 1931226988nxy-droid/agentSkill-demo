@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, inject, nextTick, provide } from 'vue';
-import { Form, Input, Modal } from 'ant-design-vue';
+import { Form, Input, Modal, message } from 'ant-design-vue';
+import { createHttpClient, HttpError } from 'frontend-kit/api';
 import {
   KitDownload,
   KitFormModal,
@@ -33,6 +34,144 @@ afterEach(() => {
 });
 
 describe('表单会话与取消后的新任务', () => {
+  it('适配器自行中止保存时提示错误，切换记录导致的取消保持静默', async () => {
+    const timeout = new DOMException('保存请求超时，请重试', 'AbortError');
+    const pending = deferred();
+    const submit = vi.fn().mockRejectedValueOnce(timeout).mockReturnValueOnce(pending.promise);
+    const wrapper = render(KitFormModal, { props: { open: true, recordKey: 'A', submit } });
+    await flushPromises();
+    const save = document.querySelector('.ant-modal-footer .ant-btn-primary');
+    save.click();
+    await flushPromises();
+    expect(submit.mock.calls[0][1].signal.aborted).toBe(false);
+    expect(document.body.textContent).toContain(timeout.message);
+    expect(wrapper.emitted('error')).toEqual([[timeout]]);
+
+    save.click();
+    await flushPromises();
+    await wrapper.setProps({ recordKey: 'B' });
+    pending.reject(timeout);
+    await flushPromises();
+    expect(submit.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(document.body.textContent).not.toContain(timeout.message);
+    expect(wrapper.emitted('error')).toHaveLength(1);
+  });
+
+  it('切换记录中止在途提交，隔离旧字段的回填，新草稿只交给新记录', async () => {
+    const pending = deferred();
+    const saveA = vi.fn(() => pending.promise);
+    const saveB = vi.fn(async () => 'B');
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        recordKey: 'A',
+        initialValues: { name: '甲', old: true },
+        submit: saveA,
+      },
+    });
+    await flushPromises();
+    const oldDraft = wrapper.vm.model;
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    await wrapper.setProps({ recordKey: 'B', initialValues: { name: '乙' }, submit: saveB });
+    expect(saveA.mock.calls[0][1].signal.aborted).toBe(true);
+    pending.resolve('A');
+    oldDraft.name = '旧字段回填';
+    await flushPromises();
+    expect(wrapper.vm.model).toEqual({ name: '乙' });
+    expect(wrapper.emitted('saved')).toBeUndefined();
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(saveB.mock.calls[0][0]).toEqual({ name: '乙' });
+    expect(wrapper.emitted('saved')).toEqual([['B', { name: '乙' }]]);
+  });
+
+  it('未指定记录键时，每次打开绑定本次草稿和保存函数，父级重渲染保留编辑', async () => {
+    const saveA = vi.fn(async () => 'A');
+    const saveB = vi.fn(async () => 'B');
+    const wrapper = render(KitFormModal, {
+      props: { open: true, initialValues: { name: '甲' }, submit: saveA },
+    });
+    await flushPromises();
+    wrapper.vm.model.name = '甲已修改';
+    await wrapper.setProps({ initialValues: { name: '乙' }, submit: saveB });
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(saveA.mock.calls[0][0]).toEqual({ name: '甲已修改' });
+    expect(saveB).not.toHaveBeenCalled();
+    await wrapper.setProps({ open: false });
+    await wrapper.setProps({ open: true });
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(saveB.mock.calls[0][0]).toEqual({ name: '乙' });
+  });
+
+  it('saved 回调立即切换到下一条记录时，新表单保持打开', async () => {
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        recordKey: 1,
+        initialValues: { name: '甲' },
+        submit: async () => '已保存',
+        onSaved: () => wrapper.setProps({ recordKey: 2, initialValues: { name: '乙' } }),
+      },
+    });
+    await flushPromises();
+    document.querySelector('.ant-modal-footer .ant-btn-primary').click();
+    await flushPromises();
+    expect(wrapper.vm.model).toEqual({ name: '乙' });
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+  });
+
+  it('校验期间回填的草稿留待再次保存，并按新值重新验证', async () => {
+    const pending = deferred();
+    const validate = vi.fn((_rule, value) =>
+      value === '原值' ? pending.promise : Promise.resolve(),
+    );
+    const submit = vi.fn(async () => '成功');
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        initialValues: { name: '原值' },
+        rules: { name: [{ validator: validate }] },
+        submit,
+      },
+      slots: {
+        default: ({ model }) =>
+          h(Form.Item, { name: 'name' }, () => h(Input, { value: model.name })),
+      },
+    });
+    await flushPromises();
+    const save = document.querySelector('.ant-modal-footer .ant-btn-primary');
+    save.click();
+    await flushPromises();
+    expect(validate.mock.calls[0][1]).toBe('原值');
+    wrapper.vm.model.name = '新值';
+    pending.resolve();
+    await flushPromises();
+    expect(submit).not.toHaveBeenCalled();
+    expect(wrapper.emitted('update:open')).toBeUndefined();
+    expect(document.body.textContent).toContain('校验期间表单内容已更新');
+    save.click();
+    await flushPromises();
+    expect(validate.mock.calls.at(-1)[1]).toBe('新值');
+    expect(submit.mock.calls[0][0]).toEqual({ name: '新值' });
+  });
+
+  it('受控全屏反映外部值，并且仅在用户切换时通知父组件', async () => {
+    const wrapper = render(KitFormModal, {
+      props: { open: true, fullscreen: true, submit: vi.fn() },
+    });
+    await flushPromises();
+    expect(document.querySelector('.kit-modal-fullscreen')).not.toBeNull();
+    document.querySelector('.kit-modal-fullscreen-button').click();
+    await nextTick();
+    expect(wrapper.emitted('update:fullscreen')).toEqual([[false]]);
+    expect(document.querySelector('.kit-modal-fullscreen')).not.toBeNull();
+    await wrapper.setProps({ fullscreen: false });
+    expect(document.querySelector('.kit-modal-fullscreen')).toBeNull();
+  });
   it('出现放弃确认后保存，校验及提交期间不能关闭表单', async () => {
     const pending = deferred();
     const submit = vi.fn(() => pending.promise);
@@ -126,6 +265,89 @@ describe('表单会话与取消后的新任务', () => {
 });
 
 describe('下载时切换文件', () => {
+  it('适配器自行中止下载时提示错误，卸载后的失败不再上报', async () => {
+    const timeout = new DOMException('下载请求超时，请重试', 'AbortError');
+    const pending = deferred();
+    const request = vi.fn().mockRejectedValueOnce(timeout).mockReturnValueOnce(pending.promise);
+    const onError = vi.fn();
+    const wrapper = render(KitDownload, {
+      props: { file: { name: '报告.pdf' }, request, onError },
+    });
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(request.mock.calls[0][1].signal.aborted).toBe(false);
+    expect(wrapper.text()).toContain(timeout.message);
+    expect(onError).toHaveBeenCalledWith(timeout);
+
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    wrapper.unmount();
+    pending.reject(timeout);
+    await flushPromises();
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it('原地回填同一行也不改变下载名称和成功事件', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const pending = deferred();
+    const file = { id: 1, name: 'A.pdf' };
+    const request = vi.fn(() => pending.promise);
+    const wrapper = render(KitDownload, { props: { file, request } });
+    await wrapper.get('button').trigger('click');
+    Object.assign(file, { id: 2, name: 'B.pdf' });
+    pending.resolve(new Response('A'));
+    await flushPromises();
+    expect(request.mock.calls[0][0].id).toBe(1);
+    expect(click.mock.instances[0].download).toBe('A.pdf');
+    expect(wrapper.emitted('success')).toEqual([[{ id: 1, name: 'A.pdf' }]]);
+  });
+
+  it('业务错误和空响应均不能触发成功', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const details = { errorCode: -1, errorInfo: '没有下载权限' };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(details))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const wrapper = render(KitDownload, { props: { file: { name: 'A.pdf' }, request } });
+    for (let i = 0; i < 2; i++) {
+      await wrapper.get('button').trigger('click');
+      await flushPromises();
+    }
+    const errors = wrapper.emitted('error').map(([e]) => e);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toBeInstanceOf(HttpError);
+    expect(errors[0]).toMatchObject({ details, status: 200 });
+    expect(errors[1].message).toContain('没有可下载');
+    expect(click).not.toHaveBeenCalled();
+    expect(wrapper.emitted('success')).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    '503 保留错误信息，界面只显示一次安全文案（全局提示 %s）',
+    async (notifyError) => {
+      const showError = vi.spyOn(message, 'error').mockImplementation(() => {});
+      const client = createHttpClient({
+        notifyError,
+        fetch: async () => Response.json({ message: '内部诊断' }, { status: 503 }),
+      });
+      const wrapper = render(KitDownload, {
+        props: {
+          file: { name: 'A.pdf' },
+          request: () => client('/files', { responseType: 'response' }),
+        },
+      });
+      await wrapper.get('button').trigger('click');
+      await vi.waitFor(() => expect(wrapper.emitted('error')).toHaveLength(1));
+      const error = wrapper.emitted('error')[0][0];
+      expect(error).toMatchObject({ message: '内部诊断', notified: notifyError });
+      expect(wrapper.text()).not.toContain('内部诊断');
+      expect(showError).toHaveBeenCalledTimes(notifyError ? 1 : 0);
+      expect(wrapper.text().includes('服务暂时不可用')).toBe(!notifyError);
+    },
+  );
+
   it.each(['请求开始前', '等待响应时'])('%s切换，仍下载并上报点击时的文件', async (when) => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const pending = deferred();
@@ -145,7 +367,7 @@ describe('下载时切换文件', () => {
     }
     expect(request).toHaveBeenCalledWith(file, { signal: expect.any(AbortSignal) });
     expect(next.request).not.toHaveBeenCalled();
-    pending.resolve(new Blob(['A']));
+    pending.resolve(new Response('A'));
     await flushPromises();
     expect(click.mock.instances[0].download).toBe('A.txt');
     expect(wrapper.emitted('success')).toEqual([[file]]);

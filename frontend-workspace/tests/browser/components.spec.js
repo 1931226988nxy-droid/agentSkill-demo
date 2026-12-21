@@ -21,13 +21,31 @@ test('树筛选、查询和重置操作改变真实列表', async ({ page }) => 
   await expect(page.getByRole('cell', { name: '共享图标', exact: true })).toBeVisible();
 });
 
+test('分隔条仅在交互时显示调宽提示', async ({ page }) => {
+  await page.setViewportSize({ width: 838, height: 901 });
+  const separator = page.getByRole('separator', { name: '调整左侧宽度' });
+  const handle = separator.getByText('↔', { exact: true });
+  await expect(separator).toBeVisible();
+  await expect(handle).toBeHidden();
+  await separator.hover({ position: { x: 5, y: 10 } });
+  await expect(handle).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(handle).toBeHidden();
+
+  await separator.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(handle).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(handle).toBeHidden();
+});
+
 test('收起导航后图标与展开按钮对齐', async ({ page }) => {
   await page.getByRole('button', { name: '收起导航', exact: true }).click();
   const toggle = page.getByRole('button', { name: '展开导航', exact: true });
-  await expect(page.locator('.fs-sidebar')).toHaveClass(/ant-layout-sider-collapsed/);
+  await expect(page.locator('.preview-sidebar')).toHaveClass(/ant-layout-sider-collapsed/);
   await expect(async () => {
     const button = await toggle.locator('svg').boundingBox();
-    const icons = await page.locator('.fs-sidebar .ant-menu-item .anticon svg').all();
+    const icons = await page.locator('.preview-sidebar .ant-menu-item .anticon svg').all();
     expect(icons.length).toBe(3);
     for (const icon of icons) {
       const bounds = await icon.boundingBox();
@@ -64,6 +82,30 @@ test('openModal 传入 props、自定义回调，支持拖拽与全屏', async (
   await expect(page.getByRole('status')).toHaveText('已保存：回调成功');
 });
 
+test('弹窗拖到窗口边缘后缩窄视口，仍可编辑并保存', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.getByRole('button', { name: '打开弹窗', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const name = dialog.getByLabel('名称', { exact: true });
+  await name.fill('未保存的内容');
+  const title = dialog.locator('.kit-modal-title-text');
+  await title.hover();
+  await page.mouse.down();
+  await page.mouse.move(0, 200);
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await dialog.locator('.kit-modal-position').boundingBox()).x)
+    .toBeLessThan(1);
+
+  await page.setViewportSize({ width: 640, height: 900 });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(name).toHaveValue('未保存的内容');
+  const save = dialog.getByRole('button', { name: '保存内容', exact: true });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(page.getByRole('status')).toHaveText('已保存：未保存的内容');
+});
+
 test('窄屏分类可收起，内容不溢出视口', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 900 });
   await page.getByRole('button', { name: '切换分类', exact: true }).click();
@@ -93,11 +135,11 @@ test('默认树表与空状态 @visual', async ({ page }) => {
 
 test('收起导航与主题 @visual', async ({ page }) => {
   await page.getByRole('button', { name: '收起导航', exact: true }).click();
-  await expect(page.locator('.fs-sidebar')).toHaveScreenshot('sidebar-collapsed.png');
+  await expect(page.locator('.preview-sidebar')).toHaveScreenshot('sidebar-collapsed.png');
   await page.locator('.preview-theme-select').click();
   await page.getByTitle('青绿主题', { exact: true }).click();
   await page.getByRole('heading', { name: '公共组件预览' }).click();
-  await expect(page.locator('.fs-header')).toHaveScreenshot('header-green.png');
+  await expect(page.locator('.preview-header')).toHaveScreenshot('header-green.png');
 });
 
 test('弹窗普通与全屏状态 @visual', async ({ page }) => {

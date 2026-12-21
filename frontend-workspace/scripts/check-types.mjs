@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
+import { checkComponentTypes } from './check-component-types.mjs';
 
 const configPath = fileURLToPath(new URL('../tests/types/tsconfig.json', import.meta.url));
 const config = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -23,5 +24,6 @@ if (local.length) {
   );
   process.exitCode = 1;
 } else {
-  console.log('公共类型声明与消费方正反用例通过；第三方 node_modules 声明诊断不计入本库门禁。');
+  checkComponentTypes(program);
+  console.log('组件属性与事件、公共类型声明和消费方正反用例通过。');
 }

@@ -1,6 +1,6 @@
 <template>
   <ConfigProvider :theme="resolved" :locale="locale" :component-size="size">
-    <div v-bind="$attrs" class="frontend-system"><slot /></div>
+    <div v-bind="$attrs" class="kit-provider"><slot /></div>
     <KitModalHost :scope="modalScope" />
   </ConfigProvider>
 </template>
@@ -11,6 +11,7 @@ import { ConfigProvider } from 'ant-design-vue';
 import zhCN from 'ant-design-vue/es/locale/zh_CN.js';
 import { createAntTheme } from '../theme/index.js';
 import KitModalHost from './internal/KitModalHost.vue';
+import { provideKitMessages } from './internal/messages.js';
 import { createModalScope, modalScopeKey } from './modalService.js';
 
 // 统一配置后代 Ant 组件的主题、语言和尺寸。调用方的 class、style 等属性透传到内容容器。
@@ -18,9 +19,11 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps({
   theme: { type: Object, default: () => ({}) },
   locale: { type: Object, default: () => zhCN },
+  messages: Object,
   size: { type: String, default: 'small' },
 });
 
+provideKitMessages(props);
 const base = ref({});
 // 每个 Provider 独占一个宿主作用域，后代的 useModal() 会绑定到距离最近的 Provider。
 const modalScope = createModalScope();

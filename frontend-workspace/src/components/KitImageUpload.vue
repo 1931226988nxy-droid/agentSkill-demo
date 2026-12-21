@@ -2,6 +2,7 @@
   <div class="kit-image-upload">
     <div class="kit-image-upload__toolbar">
       <Upload
+        :id="fieldId"
         :accept="accept"
         :multiple="multiple"
         :disabled="disabled"
@@ -31,10 +32,9 @@
             v-model:value="draftName"
             aria-label="文件名称"
             size="small"
-            autofocus
+            :ref="setNameInput"
             :disabled="disabled"
-            @keydown.enter="finishRenameFromKey($event, saveRename)"
-            @keydown.esc="finishRenameFromKey($event, cancelRename)"
+            @keydown="onRenameKeydown"
           >
             <template v-if="suffix" #addonAfter>{{ suffix }}</template>
           </Input>
@@ -49,7 +49,7 @@
             {{ file.name }}
           </button>
           <small v-if="file.status === 'uploading'" class="kit-image-upload__status">
-            上传中
+            {{ isQueued(file.uid) ? '等待上传' : '上传中' }}
             <span v-if="Number.isFinite(file.percent)">{{ Math.round(file.percent) }}%</span>
           </small>
           <small
@@ -86,7 +86,8 @@
               :aria-label="labels.edit + ' ' + file.name"
               :title="labels.edit"
               :disabled="disabled"
-              @click="startRename(file)"
+              data-edit
+              @click="startRename(file, $event.currentTarget)"
             >
               <slot name="edit-icon" :file="file"><EditOutlined /></slot>
             </button>
@@ -133,26 +134,23 @@ const props = defineProps({
 const emit = defineEmits(collectionEmits);
 
 const {
+  disabled,
+  fieldId,
   files,
+  isQueued,
   addFile,
   removeFiles,
   editingUid,
   draftName,
   suffix,
+  setNameInput,
+  onRenameKeydown,
   startRename,
   saveRename,
   cancelRename,
   errorMessage,
   preview,
 } = useUploadCollection(props, emit);
-
-// 处理回车保存或 Esc 取消，输入法选词期间忽略这次按键。
-function finishRenameFromKey(event, action) {
-  if (event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  event.stopPropagation();
-  action();
-}
 
 const ImageThumbnail = defineComponent({
   props: { file: { type: Object, required: true } },

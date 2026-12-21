@@ -13,23 +13,39 @@ export function formatBytes(value) {
   return `${Number((size / 1024 ** index).toFixed(precision))} ${units[index]}`;
 }
 
+// 列表通常连续格式化同一时区的日期。限制缓存数量，避免动态地区和时区长期累积。
+const dateFormatters = new Map();
+
 /** 按指定地区和时区格式化日期，可选择显示时分。 */
 export function formatDate(value, { dateOnly = true, locale = 'zh-CN', timeZone } = {}) {
   if (value == null || value === '') return '—';
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(locale, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    ...(dateOnly ? {} : { hour: '2-digit', minute: '2-digit' }),
-    ...(timeZone ? { timeZone } : {}),
-  }).format(date);
+  const key = JSON.stringify([locale, timeZone, dateOnly]);
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      ...(dateOnly ? {} : { hour: '2-digit', minute: '2-digit' }),
+      ...(timeZone ? { timeZone } : {}),
+    });
+    if (dateFormatters.size >= 16) dateFormatters.delete(dateFormatters.keys().next().value);
+    dateFormatters.set(key, formatter);
+  }
+  return formatter.format(date);
 }
 
 /** 深拷贝普通 JSON 查询参数，让后续编辑与已提交的筛选条件彼此独立。 */
 export function cloneQuery(value) {
-  return JSON.parse(JSON.stringify(value));
+  return JSON.parse(
+    JSON.stringify(value, (_key, field) => {
+      if (typeof field === 'number' && !Number.isFinite(field))
+        throw new TypeError('JSON 查询参数中的数值必须有限');
+      return field;
+    }),
+  );
 }
 
 /**

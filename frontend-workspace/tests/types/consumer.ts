@@ -1,24 +1,36 @@
-import { defineComponent, useTemplateRef } from 'vue';
+import { defineComponent, h, useTemplateRef } from 'vue';
+import { Input } from 'ant-design-vue';
 import {
   openModal,
+  KitProvider,
   KitTree,
+  KitTreeSelect,
+  KitFormModal,
   KitTable,
   KitUpload,
+  KitDownload,
   KitTableUpload,
   KitImageUpload,
   type KitImageUploadProps,
   type KitTableProps,
+  type KitUploadProps,
   type KitFormModalProps,
   useModal,
 } from 'frontend-kit/components';
 import { useTableQuery, useAsyncTask } from 'frontend-kit/hooks';
 import { createHttpClient } from 'frontend-kit/api';
-import { debounce, formatBytes } from 'frontend-kit/utils';
+import { debounce, formatBytes, parseDownloadResponse } from 'frontend-kit/utils';
 import { isEmail } from 'frontend-kit/validators';
 import { createAntTheme } from 'frontend-kit/theme';
 import { documentImageUrl } from 'frontend-kit/assets';
 import { kitLiveViteConfig } from 'frontend-kit/vite';
 import { KitModal } from 'frontend-kit';
+
+h(KitProvider, { messages: { search: '查找', treeNoMatch: '没有匹配结果' } });
+// @ts-expect-error 仅允许覆盖组件库定义的文案键。
+h(KitProvider, { messages: { emptyHint: '没有匹配结果' } });
+// @ts-expect-error 文案值必须是字符串。
+h(KitProvider, { messages: { retry: false } });
 
 const Editor = defineComponent({
   props: { name: { type: String, required: true } },
@@ -86,7 +98,9 @@ const table: KitTableProps = {
   onPageChange: ({ page }) => page.toFixed(),
 };
 type Person = { id: number; name: string };
-type PersonQuery = { keyword: string };
+interface PersonQuery {
+  keyword: string;
+}
 const managedTable: KitTableProps<Person, PersonQuery> = {
   initialQuery: { keyword: '' },
   defaultPageSize: 10,
@@ -100,7 +114,104 @@ const managedTable: KitTableProps<Person, PersonQuery> = {
     return { items: [{ id: page * pageSize, name: keyword }], total: 1 };
   },
 };
+// 默认调用只保证请求包含分页字段。
+h(KitTable, {
+  request: async ({ page, pageSize }) => ({ items: [{ id: page * pageSize }], total: 1 }),
+});
+// @ts-expect-error 没有初值时，不能调用要求 keyword 必填的请求。
+h(KitTable, { request: managedTable.request });
+// @ts-expect-error 未指定泛型时也不能把数字传给依赖字符串的请求。
+h(KitTable, { initialQuery: { keyword: 123 }, request: managedTable.request });
+h(KitTable<Person, PersonQuery>, managedTable);
+// @ts-expect-error 首查必须提供必填的 keyword。
+h(KitTable<Person, PersonQuery>, { request: managedTable.request });
+// @ts-expect-error 本地筛选也需要完整的初始条件。
+const missingFilters: KitTableProps<Person, PersonQuery> = { filterRow: managedTable.filterRow };
+void missingFilters;
+void [KitTable.props, KitTable.inheritAttrs];
+// @ts-expect-error 指定业务查询类型后，关键字仍须是字符串。
+h(KitTable<Person, PersonQuery>, { initialQuery: { keyword: 123 } });
+// @ts-expect-error 使用组件时也不允许把 Date 当作普通 JSON。
+h(KitTable, { initialQuery: { date: new Date() } });
+// @ts-expect-error 未指定泛型时，外部数据也必须是对象行。
+h(KitTable, { dataSource: [1] });
+// @ts-expect-error 内置请求和外部供数遵循相同的行类型约束。
+h(KitTable, { request: async () => ({ items: [1], total: 1 }) });
+// @ts-expect-error 行主键回调接收对象行。
+h(KitTable, { rowKey: (row: number) => row });
+
+interface OptionalQuery {
+  keyword?: string;
+}
+const optionalQuery: OptionalQuery = {};
+const optionalTable: KitTableProps<Person, OptionalQuery> = {
+  initialQuery: optionalQuery,
+  filterRow: (record, query) => record.name.includes(query.keyword ?? ''),
+};
+h(KitTable<Person, OptionalQuery>, optionalTable);
+h(KitTable<Person, OptionalQuery>, { filterRow: optionalTable.filterRow });
+interface PagedQuery extends OptionalQuery {
+  page: number;
+  pageSize: number;
+}
+// 分页由表格提供，无需把页码和页容量作为初始搜索条件传入。
+h(KitTable<Person, PagedQuery>, {
+  request: async ({ page, pageSize }) => {
+    page.toFixed();
+    pageSize.toFixed();
+    return { items: [], total: 0 };
+  },
+  filterRow: (record, filters) => {
+    // @ts-expect-error 分页字段只在请求参数中提供。
+    filters.page;
+    return record.name.includes(filters.keyword ?? '');
+  },
+});
+// @ts-expect-error 全可选的具名接口也须校验字段类型。
+h(KitTable<Person, OptionalQuery>, { initialQuery: { keyword: 123 } });
+// @ts-expect-error 显式指定泛型后，渲染函数同样不能传入要求必填关键字的请求。
+h(KitTable<Person, OptionalQuery>, { request: managedTable.request });
+const invalidCallbacks: KitTableProps<Person, OptionalQuery> = {
+  // @ts-expect-error 初值可以省略关键字，请求不能假定它必填。
+  request: managedTable.request,
+  // @ts-expect-error 行数据并未保证存在部门字段。
+  filterRow: (row: Person & { department: string }) => Boolean(row.department.trim()),
+  // @ts-expect-error 查询事件也必须允许关键字缺省。
+  onSearch: managedTable.onSearch,
+};
+void invalidCallbacks;
+
+interface Department {
+  id: number;
+  name: string;
+  children?: Department[];
+}
+const departments: Department[] = [{ id: 0, name: '档案室' }];
+const fieldNames = { value: 'id', label: 'name' };
+h(KitTree, { treeData: departments, fieldNames });
+h(KitTreeSelect, { treeData: departments, fieldNames, clearValue: null });
+h(KitUpload, { recordKey: 0, maxCount: 1, upload: async () => ({ id: 1 }) });
+const uploadProps: KitUploadProps = {
+  upload: async () => ({}),
+  fileList: [],
+  onRemove: (file) => file.name !== '保留.pdf',
+};
+// @ts-expect-error 已有附件通过 fileList 回显。
+uploadProps.defaultFileList = [];
+// @ts-expect-error 请求头由 upload 适配器设置。
+uploadProps.headers = {};
+// @ts-expect-error 请求方法由 upload 适配器设置。
+uploadProps.method = 'POST';
+// @ts-expect-error 凭据策略由 upload 适配器设置。
+uploadProps.withCredentials = true;
+// @ts-expect-error 移除文件使用 onRemove。
+uploadProps.remove = () => true;
+h(KitDownload, { file: { id: 1 }, request: async () => new Response('ok') });
+void parseDownloadResponse(new Response('ok'));
+// @ts-expect-error 下载解析需要包含状态和响应头的原始响应。
+void parseDownloadResponse(new Blob());
 const invalidTableRequest: KitTableProps<Person, PersonQuery> = {
+  initialQuery: { keyword: '' },
   // @ts-expect-error 服务端分页响应必须提供 total。
   request: async () => ({ items: [] }),
 };
@@ -112,6 +223,20 @@ tableElement.value?.tableRef?.$el;
 // @ts-expect-error 查询方法读取插槽表单。
 tableElement.value?.onSearch({ keyword: 'test' });
 type TableSlots = InstanceType<typeof KitTable>['$slots'];
+type PersonSlots = InstanceType<typeof KitTable<Person, PersonQuery>>['$slots'];
+const personSearch: NonNullable<PersonSlots['search']> = ({ form }) => {
+  form.keyword = form.keyword.trim();
+  const input = h(Input, { value: form.keyword });
+  // @ts-expect-error 查询字段必须与 PersonQuery 一致。
+  form.keyword = 1;
+  return input;
+};
+const personCell: NonNullable<PersonSlots['bodyCell']> = ({ record, rowNumber }) => {
+  // @ts-expect-error 业务行中没有 department 字段。
+  record.department;
+  return rowNumber + record.name.toUpperCase();
+};
+void [personSearch, personCell];
 const bodyCell: NonNullable<TableSlots['bodyCell']> = ({ column, index, record, rowNumber }) => {
   index.toFixed();
   rowNumber.toFixed();
@@ -161,6 +286,16 @@ const imageUpload: KitImageUploadProps = {
 };
 boundModal.openModal({ component: KitImageUpload, props: imageUpload });
 openModal({ component: KitTableUpload, props: { ...imageUpload, pagination: false } });
+// 展开具名接口，让 TypeScript 按实际字段检查 JSON 值。
+h(KitTableUpload, { ...imageUpload, initialQuery: { ...optionalQuery } });
+h(KitTableUpload, { ...imageUpload, initialQuery: { keyword: '', category: 'DOC' } });
+// @ts-expect-error 文件名关键字必须是字符串。
+h(KitTableUpload, { ...imageUpload, initialQuery: { keyword: 123 } });
+// @ts-expect-error 额外字段也必须是 JSON 数据。
+h(KitTableUpload, { ...imageUpload, initialQuery: { keyword: '', date: new Date() } });
+const invalidFileQuery = { keyword: '', folderId: 1n };
+// @ts-expect-error 通过变量传值时也要校验额外字段。
+h(KitTableUpload, { ...imageUpload, initialQuery: invalidFileQuery });
 type PagerSlot = NonNullable<InstanceType<typeof KitTableUpload>['$slots']['pagination']>;
 const customPager: PagerSlot = ({ page, pageSize, changePage }) => {
   changePage({ page: page + 1, pageSize });
@@ -172,13 +307,10 @@ uploadTableElement.value?.getData();
 const uploadSearch: NonNullable<InstanceType<typeof KitTableUpload>['$slots']['search']> = ({
   form,
   onSearch,
-  keyword,
-  search,
 }) => {
-  form.keyword = keyword.trim();
+  form.keyword = form.keyword.trim();
   onSearch();
-  search('');
-  return null;
+  return h(Input, { value: form.keyword });
 };
 void uploadSearch;
 void customPager;
@@ -187,8 +319,30 @@ boundModal.openModal({ component: KitTableUpload, props: { defaultPageSize: 5 } 
 // @ts-expect-error 分页模式仅支持 server/client。
 const badTable: KitTableProps = { mode: 'auto' };
 const form: KitFormModalProps = {
+  open: true,
+  'onUpdate:open': (open) => !open,
+  recordKey: 0,
   submit: async (values, { signal }) => ({ values, aborted: signal.aborted }),
+  fullscreen: true,
+  'onUpdate:fullscreen': (value) => !value,
 };
+// @ts-expect-error 弹窗开关由 open 控制。
+form.visible = true;
+// @ts-expect-error 编辑弹窗根据保存状态控制 Esc 和关闭按钮。
+form.keyboard = false;
+// @ts-expect-error 保存期间不能通过关闭按钮退出。
+form.closable = true;
+// @ts-expect-error 编辑弹窗禁止点击遮罩关闭。
+form.maskClosable = true;
+// @ts-expect-error 编辑弹窗自行提供保存和取消文案。
+form.okText = '提交';
+// @ts-expect-error 编辑弹窗自行提供取消文案。
+form.cancelText = '返回';
+const formElement = useTemplateRef<InstanceType<typeof KitFormModal>>('editor');
+formElement.value?.formRef?.validate();
+formElement.value?.model.title;
+const sourceKey: KitTableProps['requestKey'] = '当年记录';
+void sourceKey;
 const query = useTableQuery({
   initialFilters: { name: '' },
   fetcher: async ({ filters }) => ({ items: [{ id: filters.name.length }], total: 1 }),
@@ -200,8 +354,8 @@ const task = useAsyncTask(async ({ signal }, id: number) => ({ id, aborted: sign
 task.run(1);
 // @ts-expect-error 异步任务参数保留类型。
 task.run('1');
-const request = createHttpClient();
-const blob: Promise<Blob | null> = request('/file', { responseType: 'blob' });
+const request = createHttpClient({ timeout: 5000 });
+const blob: Promise<Blob | null> = request('/file', { responseType: 'blob', timeout: 0 });
 // @ts-expect-error 不接受不存在的响应解析模式。
 request('/file', { responseType: 'buffer' });
 // @ts-expect-error 响应泛型仅用于 JSON，不能把 Blob 断言为业务对象。

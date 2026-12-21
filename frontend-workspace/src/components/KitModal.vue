@@ -35,21 +35,23 @@
 </template>
 
 <script setup>
-import { computed, h, onBeforeUnmount, reactive, watch } from 'vue';
+import { computed, h, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Button, Modal } from 'ant-design-vue';
 import { FullscreenExitOutlined, FullscreenOutlined } from '@ant-design/icons-vue';
 
-// open 和 fullscreen 由调用方保存，本组件维护当前弹窗的拖拽位移。
+// 绑定 fullscreen 时由调用方控制，否则由弹窗维护本次打开的全屏状态。
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   open: Boolean,
   title: { default: '' },
   wrapClassName: String,
   draggable: { type: Boolean, default: true },
-  fullscreen: Boolean,
+  fullscreen: { type: Boolean, default: undefined },
 });
 const emit = defineEmits(['update:open', 'update:fullscreen', 'ok', 'cancel']);
 
+const localFullscreen = ref(false);
+const fullscreen = computed(() => props.fullscreen ?? localFullscreen.value);
 const offset = reactive({ x: 0, y: 0 });
 let modalElement;
 let dragStart;
@@ -73,7 +75,8 @@ function renderModal({ originVNode }) {
 }
 
 // 结束本次拖拽并解除窗口上的指针监听。
-function stopDrag() {
+function stopDrag(event) {
+  if (event && event.pointerId !== dragStart?.pointerId) return;
   dragStart = null;
   window.removeEventListener('pointermove', moveDrag);
   window.removeEventListener('pointerup', stopDrag);
@@ -82,13 +85,17 @@ function stopDrag() {
 
 // 从标题栏开始拖拽，记录指针起点和弹窗边界。
 function startDrag(event) {
-  if (!props.draggable || props.fullscreen || event.button !== 0 || event.target.closest('button'))
-    return;
+  if (!props.draggable || fullscreen.value || dragStart || event.button !== 0) return;
+  const control = event.target.closest(
+    'button, a, input, textarea, select, label, [contenteditable], [tabindex], [role="button"]',
+  );
+  if (control && event.currentTarget.contains(control)) return;
   const bounds = modalElement?.getBoundingClientRect();
   if (!bounds) return;
   event.preventDefault();
   // 记录按下时的视口位置和现有偏移，连续拖拽可以从上一次停留的位置开始。
   dragStart = {
+    pointerId: event.pointerId,
     x: event.clientX,
     y: event.clientY,
     left: bounds.left,
@@ -101,11 +108,13 @@ function startDrag(event) {
   window.addEventListener('pointermove', moveDrag);
   window.addEventListener('pointerup', stopDrag);
   window.addEventListener('pointercancel', stopDrag);
+  // 视口改变后原有位移可能把弹窗推出屏幕，交给 Ant 按新尺寸重新定位。
+  window.addEventListener('resize', resetPosition);
 }
 
 // 按指针位移更新弹窗位置，同时限制移动范围。
 function moveDrag(event) {
-  if (!dragStart) return;
+  if (!dragStart || event.pointerId !== dragStart.pointerId) return;
   const dx = event.clientX - dragStart.x;
   const dy = event.clientY - dragStart.y;
   // 弹窗高于视口时仍保留标题可见，不让拖拽边界反向把弹窗推走。
@@ -115,12 +124,11 @@ function moveDrag(event) {
   offset.y = dragStart.offsetY + Math.min(Math.max(dy, -dragStart.top), maxDy);
 }
 
-// 结束拖拽、还原位移，并通知调用方切换全屏。
+// 用户点击时才通知调用方，外部状态更新不重复触发事件。
 function toggleFullscreen() {
-  stopDrag();
-  offset.x = 0;
-  offset.y = 0;
-  emit('update:fullscreen', !props.fullscreen);
+  const next = !fullscreen.value;
+  if (props.fullscreen === undefined) localFullscreen.value = next;
+  emit('update:fullscreen', next);
 }
 
 // 合并调用方样式类与全屏、禁用拖拽的状态类。
@@ -128,34 +136,32 @@ const modalWrapClass = computed(() =>
   [
     'kit-modal-wrap',
     props.wrapClassName,
-    props.fullscreen && 'kit-modal-fullscreen',
+    fullscreen.value && 'kit-modal-fullscreen',
     !props.draggable && 'kit-modal-static',
   ]
     .filter(Boolean)
     .join(' '),
 );
 
-// 重新打开弹窗时，从默认位置开始。
+// 非受控全屏只在本次打开期间有效，退场动画仍保留原来的大小和位置。
 watch(
   () => props.open,
   (open) => {
-    if (!open) return;
-    stopDrag();
-    offset.x = 0;
-    offset.y = 0;
-  },
-);
-// 外部 v-model 和 handle.setFullscreen 也走相同的拖拽复位逻辑。
-watch(
-  () => props.fullscreen,
-  () => {
-    stopDrag();
-    offset.x = 0;
-    offset.y = 0;
+    if (open) localFullscreen.value = false;
   },
   { flush: 'sync' },
 );
 
-// 指针可能已移出标题或弹窗。事件监听挂在 window，组件卸载也需清理。
-onBeforeUnmount(stopDrag);
+function resetPosition() {
+  stopDrag();
+  window.removeEventListener('resize', resetPosition);
+  if (props.open) {
+    offset.x = 0;
+    offset.y = 0;
+  }
+}
+
+// 重新打开和切换全屏可能发生在同一轮更新，只需复位一次。
+watch([() => props.open, fullscreen], resetPosition);
+onBeforeUnmount(resetPosition);
 </script>

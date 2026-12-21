@@ -1,20 +1,9 @@
-# 项目配置：可修改入口
+# 确认业务项目实际使用的公共库
 
-| 项目 | 当前值 | 适配方式 |
-|---|---|---|
-| 技术栈 | Vue 3 + Ant Design Vue 4.x + JavaScript | `<script setup>`，不默认引入 TS |
-| 公共库源码入口 | frontend-kit 0.3.0 | 包根目录为 frontend-workspace；本机项目用 npm link |
-| 公共组件 | frontend-kit/components | 14 个组件及 `openModal`、`useModal` 方法 |
-| 状态、API、方法、规则、素材 | frontend-kit/hooks、api、utils、validators、assets | 以自动生成的导出清单为准 |
-| 主题 | frontend-kit/style.css、theme | 包含统一样式和 Ant Token 映射 |
-| 工程根目录 | frontend-workspace | 链接后从项目依赖解析位置确认 |
-| API 文档 | frontend-workspace/docs/API.md | 从公共库源码目录读取 |
-| 分类详细说明 | frontend-workspace/docs/ui.md、utils.md、hooks.md、theme.md | 与公共库源码一起维护 |
-| 接口实现 | 项目自己的 api 目录 | 对接 Java 服务地址、接口字段与响应格式 |
-| 产品信息 | 项目自己的配置 | 品牌、部门和导航不进入底层组件 |
-| 默认主题 | 白色面板、蓝色主操作、浅灰表头 | frontend-workspace/src/theme/tokens.css，经 frontend-kit/style.css 引入 |
-| 控件尺寸 | 默认 `small`（紧凑） | `KitProvider` 的 `size` 支持 `small`、`middle`、`large` |
-| 图表 | 沿用项目已有实现 | 不默认添加新依赖 |
+先看应用的 `AGENTS.md`、依赖声明、工作区映射和已有导入。已有共享包沿用项目约定，不用全局 Skill 所在目录替换应用依赖。
 
-`auto` 不是必须填写的阻塞项。项目自己的 AGENTS.md 可覆盖主题、公共封装路径、接口和路由等差异。
-修改主题或组件会被正在运行的源码链接开发项目读取；已部署页面仍需重新构建和部署。
+- 使用 npm 本地链接时，在应用根目录运行 `node -p "require('node:fs').realpathSync('node_modules/frontend-kit')"` 可确认源码位置。
+- 在解析到的包里查 `package.json` 的 `exports`、对应入口、公开类型和 `docs/API.md`。组件、Hook、工具和主题的细节分别见包内 `docs/ui.md`、`docs/hooks.md`、`docs/utils.md` 和 `docs/theme.md`。
+- [导出清单](library-catalog.md)用于查找能力。即使版本号相同，全局 Skill 也可能领先应用固定的提交。以应用实际源码为准，交付时核对完整 Git SHA。
+
+维护公共库时，从目标仓库的 `frontend-workspace` 执行命令。全局 Skill 可能链接到另一份源码。

@@ -43,6 +43,52 @@ describe('编程式弹窗', () => {
     expect(modals[0].props('open')).toBe(true);
   });
 
+  it('宿主卸载补齐关闭通知，关闭及卸载后的句柄均失效', async () => {
+    wrapper = mount(KitProvider);
+    const afterClose = vi.fn();
+    const changed = vi.fn();
+    const options = {
+      component: defineComponent(() => () => h('div', '内容')),
+      modalProps: { afterClose },
+      onFullscreenChange: changed,
+    };
+    const closing = openModal(options);
+    const active = openModal(options);
+    await flushPromises();
+    closing.close();
+    closing.setFullscreen(true);
+    wrapper.unmount();
+    wrapper = undefined;
+    active.setFullscreen(true);
+    active.close();
+    await flushPromises();
+    expect(changed).not.toHaveBeenCalled();
+    expect(afterClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('宿主卸载时一个关闭回调抛错，不影响其他弹窗清理并交给 Vue 报错', async () => {
+    const errorHandler = vi.fn();
+    const failure = new Error('清理失败');
+    const cleanup = vi.fn();
+    wrapper = mount(KitProvider, { global: { config: { errorHandler } } });
+    const component = defineComponent(() => () => h('div', '内容'));
+    openModal({
+      component,
+      modalProps: {
+        afterClose() {
+          throw failure;
+        },
+      },
+    });
+    openModal({ component, modalProps: { afterClose: cleanup } });
+    await flushPromises();
+    wrapper.unmount();
+    wrapper = undefined;
+    await flushPromises();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(errorHandler.mock.calls[0][0]).toBe(failure);
+  });
+
   it('在其他组件内打开，传递 props、内容事件、Modal 参数并可关闭', async () => {
     const saved = vi.fn();
     const Editor = defineComponent({
@@ -137,4 +183,63 @@ describe('编程式弹窗', () => {
   it('没有 Provider 时给出明确错误', () => {
     expect(() => openModal({ component: 'div' })).toThrow('KitProvider');
   });
+});
+
+it('只绑定 open 时也可切换全屏，再次打开恢复普通状态', async () => {
+  wrapper = mount(KitModal, { props: { open: true } });
+  await flushPromises();
+  document.querySelector('.kit-modal-fullscreen-button').click();
+  await nextTick();
+  expect(document.querySelector('.kit-modal-fullscreen')).toBeTruthy();
+  await wrapper.setProps({ open: false });
+  await wrapper.setProps({ open: true });
+  expect(document.querySelector('.kit-modal-fullscreen')).toBeNull();
+  expect(wrapper.emitted('update:fullscreen')).toEqual([[true]]);
+});
+
+it('标题内的输入框保留默认行为，其他触点不能移动或结束正在进行的拖拽', async () => {
+  wrapper = mount(KitModal, { props: { open: true }, slots: { title: () => h('input') } });
+  await flushPromises();
+  const position = document.querySelector('.kit-modal-position');
+  position.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 400 });
+  const title = document.querySelector('.kit-modal-title');
+  const pointer = (target, type, pointerId, clientX) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX });
+    Object.defineProperty(event, 'pointerId', { value: pointerId });
+    return target.dispatchEvent(event);
+  };
+  expect(pointer(title.querySelector('input'), 'pointerdown', 1, 10)).toBe(true);
+  expect(pointer(title, 'pointerdown', 1, 20)).toBe(false);
+  pointer(title, 'pointerdown', 2, 50);
+  pointer(window, 'pointermove', 2, 80);
+  pointer(window, 'pointerup', 2, 80);
+  await nextTick();
+  expect(position.style.transform).toContain('translate(0px, 0px)');
+  pointer(window, 'pointermove', 1, 50);
+  pointer(window, 'pointerup', 1, 50);
+  await nextTick();
+  expect(position.style.transform).toContain('translate(30px, 0px)');
+});
+
+it('窗口缩放时停止当前拖拽，并允许在新窗口尺寸下重新拖拽', async () => {
+  wrapper = mount(KitModal, { props: { open: true } });
+  await flushPromises();
+  const position = document.querySelector('.kit-modal-position');
+  position.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 400 });
+  const title = document.querySelector('.kit-modal-title');
+  title.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100 }));
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 175 }));
+  await nextTick();
+  expect(position.style.transform).toContain('translate(75px, 0px)');
+
+  window.dispatchEvent(new Event('resize'));
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 210 }));
+  await nextTick();
+  expect(position.style.transform).toContain('translate(0px, 0px)');
+
+  title.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100 }));
+  window.dispatchEvent(new MouseEvent('pointermove', { clientX: 125 }));
+  window.dispatchEvent(new MouseEvent('pointerup'));
+  await nextTick();
+  expect(position.style.transform).toContain('translate(25px, 0px)');
 });

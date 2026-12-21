@@ -6,7 +6,7 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         shell: bash
@@ -20,6 +20,7 @@ jobs:
           cache-dependency-path: frontend-workspace/package-lock.json
       - run: npm ci
       - run: npm run quality
+      - run: npm run check:consumer
       - run: npm run build:preview
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser

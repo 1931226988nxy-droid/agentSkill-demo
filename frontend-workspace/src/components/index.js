@@ -1,4 +1,4 @@
-import './style.css';
+import '../style.css';
 export { default as KitProvider } from './KitProvider.vue';
 export { default as KitTable } from './KitTable.vue';
 export { default as KitPagination } from './KitPagination.vue';

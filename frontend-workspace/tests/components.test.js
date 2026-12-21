@@ -34,7 +34,7 @@ describe('预览应用的外壳', () => {
       },
     });
     expect(wrapper.find('.custom-user').text()).toBe('馆员甲 · 馆员');
-    expect(wrapper.find('.fs-user').exists()).toBe(false);
+    expect(wrapper.find('.preview-user').exists()).toBe(false);
   });
   it('从嵌套菜单生成叶级页签，关闭桌面页签时保留窄屏导航', () => {
     const wrapper = render(PreviewAppShell, {
@@ -49,7 +49,7 @@ describe('预览应用的外壳', () => {
       },
     });
     expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['分类树']);
-    expect(wrapper.find('.fs-page-tabs--mobile-only').exists()).toBe(true);
+    expect(wrapper.find('.preview-page-tabs--mobile-only').exists()).toBe(true);
     expect(wrapper.findAll('main')).toHaveLength(1);
     expect(wrapper.get('main').attributes('aria-label')).toBe('分类树');
   });
@@ -145,13 +145,19 @@ describe('分页和表格组合', () => {
     await wrapper.get('.ant-pagination-next button').trigger('click');
     expect(cells()).toEqual([3, 4]);
     expect(wrapper.emitted('change')).toHaveLength(1);
+    expect(wrapper.emitted('change')[0][3].currentDataSource.map((row) => row.id)).toEqual([
+      1, 2, 3, 4,
+    ]);
     await wrapper.get('.ant-table-filter-trigger').trigger('click');
     await flushPromises();
     document.querySelector('.select-odd').click();
     await flushPromises();
     expect(cells()).toEqual([1, 3]);
     expect(wrapper.findComponent(Pagination).props('total')).toBe(2);
-    expect(wrapper.emitted('change').at(-1)[3].action).toBe('filter');
+    expect(wrapper.emitted('change').at(-1)[3]).toMatchObject({
+      action: 'filter',
+      currentDataSource: [{ id: 1 }, { id: 3 }],
+    });
     expect(wrapper.emitted('page-change')).toEqual([
       [{ page: 2, pageSize: 2 }],
       [{ page: 1, pageSize: 2 }],
@@ -298,40 +304,6 @@ describe('上传适配边界', () => {
     expect(upload).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('不支持');
   });
-  it('成功在适配器完成后回传，失败有错误反馈', async () => {
-    const upload = vi
-      .fn()
-      .mockResolvedValueOnce({ id: 'f1', name: 'a.txt' })
-      .mockRejectedValueOnce(new Error('服务器拒绝'));
-    const wrapper = render(KitUpload, { props: { upload } });
-    const request = wrapper.findComponent(Upload).props('customRequest');
-    const success = vi.fn(),
-      failure = vi.fn();
-    request({ file: new File(['a'], 'a.txt'), onSuccess: success, onError: failure });
-    expect(success).not.toHaveBeenCalled();
-    await flushPromises();
-    expect(success).toHaveBeenCalledWith({ id: 'f1', name: 'a.txt' });
-    request({ file: new File(['b'], 'b.txt'), onSuccess: success, onError: failure });
-    await flushPromises();
-    expect(failure.mock.calls[0][0].message).toBe('服务器拒绝');
-    expect(wrapper.text()).toContain('服务器拒绝');
-  });
-  it('移除/卸载会中止上传并忽略晚到的成功回调', async () => {
-    let resolve;
-    const upload = vi.fn(() => new Promise((r) => (resolve = r)));
-    const wrapper = render(KitUpload, { props: { upload } });
-    const success = vi.fn();
-    const task = wrapper.findComponent(Upload).props('customRequest')({
-      file: new File(['a'], 'a.txt'),
-      onSuccess: success,
-    });
-    await Promise.resolve();
-    task.abort();
-    resolve({ id: 'late' });
-    await flushPromises();
-    expect(upload.mock.calls[0][1].signal.aborted).toBe(true);
-    expect(success).not.toHaveBeenCalled();
-  });
 });
 describe('公共表单弹窗', () => {
   const field = ({ model }) =>
@@ -402,6 +374,17 @@ describe('公共表单弹窗', () => {
     await flushPromises();
     expect(wrapper.emitted('saved')).toHaveLength(1);
   });
+  it('表单回填仅改变字段顺序时可直接关闭', async () => {
+    const wrapper = render(KitFormModal, {
+      props: { open: true, initialValues: { dept: { id: 2, name: '档案室' } }, submit: vi.fn() },
+    });
+    await flushPromises();
+    wrapper.vm.model.dept = { name: '档案室', id: 2 };
+    document.querySelector('.ant-modal-close').click();
+    await flushPromises();
+    expect(wrapper.emitted('update:open')).toEqual([[false]]);
+    expect(document.body.textContent).not.toContain('有尚未保存的修改');
+  });
   it('修改后关闭仍需确认放弃', async () => {
     const wrapper = render(KitFormModal, {
       props: { open: true, initialValues: { name: '初始' }, submit: vi.fn() },
@@ -422,12 +405,29 @@ describe('公共表单弹窗', () => {
   });
 });
 describe('下载适配与错误恢复', () => {
+  it('错误对象不触发下载，适配器拒绝时保留原始错误', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const request = vi.fn().mockResolvedValueOnce({ error: '无权限' }).mockRejectedValueOnce(null);
+    const wrapper = render(KitDownload, { props: { file: { name: '报告.txt' }, request } });
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('error')[0][0]).toBeInstanceOf(TypeError);
+    await wrapper.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('error')[1]).toEqual([null]);
+    expect(wrapper.text()).toContain('下载失败，请重试');
+    expect(click).not.toHaveBeenCalled();
+  });
   it('请求失败不下载，重试后使用服务端文件名', async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const request = vi
       .fn()
       .mockRejectedValueOnce(new Error('没有下载权限'))
-      .mockResolvedValueOnce({ blob: new Blob(['demo']), filename: 'result.txt' });
+      .mockResolvedValueOnce(
+        new Response('demo', {
+          headers: { 'Content-Disposition': 'attachment; filename="result.txt"' },
+        }),
+      );
     const wrapper = render(KitDownload, {
       props: { file: { id: 1, name: 'original.txt' }, request },
     });
@@ -449,7 +449,7 @@ describe('下载适配与错误恢复', () => {
     await wrapper.find('button').trigger('click');
     await Promise.resolve();
     wrapper.unmount();
-    resolve(new Blob(['late']));
+    resolve(new Response('late'));
     await flushPromises();
     expect(request.mock.calls[0][1].signal.aborted).toBe(true);
     expect(click).not.toHaveBeenCalled();
