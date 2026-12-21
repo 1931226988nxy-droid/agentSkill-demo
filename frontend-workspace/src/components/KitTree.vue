@@ -11,13 +11,11 @@
     />
     <Tree
       v-if="nodes.length"
-      :key="firstRenderDuringSearch"
       ref="tree"
       v-bind="treeOptions()"
       :load-data="loadData"
       :tree-data="visible"
       :selected-keys="selectedKeys"
-      :expanded-keys="expanded"
       :checkable="checkable"
       :checked-keys="filteredChecks || lazyChecks?.loaded || currentChecks"
       :check-strictly="Boolean(filteredChecks) || checkStrictly"
@@ -28,7 +26,7 @@
         <slot :name="name" v-bind="scope || {}" />
       </template>
     </Tree>
-    <Empty v-if="!visible.length" description="没有匹配的分类" />
+    <Empty v-if="!visible.length" :description="messages.treeNoMatch" />
   </div>
 </template>
 
@@ -36,9 +34,11 @@
 import { computed, nextTick, ref, shallowRef, useAttrs, watch } from 'vue';
 import { Empty, InputSearch, Tree } from 'ant-design-vue';
 import { filterTree, getTreeKeys, normalizeTree } from '../utils/index.js';
+import { useKitMessages } from './internal/messages.js';
 
 // 根据 fieldNames 映射节点并在本地搜索。selectedKeys 由调用方通过 v-model 同步。
 defineOptions({ inheritAttrs: false });
+const messages = useKitMessages();
 const props = defineProps({
   treeData: { type: Array, default: () => [] },
   loadData: Function,
@@ -65,7 +65,7 @@ const attrs = useAttrs();
 
 const tree = ref(null);
 const keyword = ref('');
-const expandedBeforeSearch = shallowRef();
+const expansionBeforeSearch = shallowRef();
 const localChecks = shallowRef(props.defaultCheckedKeys);
 const currentChecks = computed(() => props.checkedKeys ?? localChecks.value);
 
@@ -76,10 +76,6 @@ function select(keys, info) {
 }
 
 const searching = computed(() => Boolean(keyword.value.trim()));
-// 数据在搜索中首次到达时，结束搜索后让 Ant 从完整树初始化默认展开值。
-const firstRenderDuringSearch = computed(
-  () => searching.value && expandedBeforeSearch.value === undefined,
-);
 // 按 fieldNames 将业务节点转换为树组件使用的字段。
 const nodes = computed(() => normalizeTree(props.treeData, props.fieldNames));
 const nodesByKey = computed(() => {
@@ -109,7 +105,12 @@ const lazyChecks = computed(() => {
 const visible = computed(() => filterTree(nodes.value, keyword.value));
 
 function treeOptions() {
-  const options = { defaultExpandAll: !props.loadData, blockNode: true, ...attrs };
+  const options = {
+    defaultExpandAll: !props.loadData,
+    blockNode: true,
+    ...attrs,
+    ...expansion.value,
+  };
   // 搜索会整批替换节点，展开动画可能访问刚被过滤掉的节点。
   if (searching.value) options.motion = null;
   // 无匹配时只隐藏树，保留 Ant 正在加载和已加载的目录。
@@ -193,21 +194,37 @@ function expandedBranches(nodes, keys = []) {
   }
   return keys;
 }
-// 清空搜索时优先使用调用方当前的展开键，其次恢复搜索前的快照。
-const expanded = computed(() => {
-  if (searching.value && visible.value.length)
-    return props.loadData ? expandedBranches(visible.value) : getTreeKeys(visible.value);
-  return attrs.expandedKeys ?? attrs['expanded-keys'] ?? expandedBeforeSearch.value;
+
+// 清空搜索时，受控树沿用调用方最新的展开键，非受控树恢复之前的状态。
+const expansion = computed(() => {
+  if (searching.value && visible.value.length) {
+    const expandedKeys = props.loadData
+      ? expandedBranches(visible.value)
+      : getTreeKeys(visible.value);
+    return { expandedKeys };
+  }
+  if (attrs.expandedKeys || attrs['expanded-keys']) return;
+  return expansionBeforeSearch.value;
 });
 
 // 进入搜索时记录展开状态，清空关键字后用这份快照恢复展开的分支。
 watch(searching, async (active) => {
   if (active) {
-    expandedBeforeSearch.value = tree.value?.expandedKeys?.slice();
+    expansionBeforeSearch.value = tree.value && { expandedKeys: tree.value.expandedKeys.slice() };
     return;
+  }
+  // 首批数据在搜索中到达时没有快照。按完整树应用默认值，保留 Ant 实例及其加载记录。
+  if (!expansionBeforeSearch.value && tree.value) {
+    const { defaultExpandAll, defaultExpandedKeys, defaultExpandParent } = tree.value.$props;
+    expansionBeforeSearch.value = {
+      expandedKeys: defaultExpandAll ? getTreeKeys(nodes.value) : (defaultExpandedKeys ?? []),
+    };
+    if (defaultExpandedKeys?.length && defaultExpandParent !== false) {
+      expansionBeforeSearch.value.autoExpandParent = true;
+    }
   }
   // Ant 先应用搜索前的展开值，再恢复原生的非受控交互。
   await nextTick();
-  if (!searching.value) expandedBeforeSearch.value = undefined;
+  if (!searching.value) expansionBeforeSearch.value = undefined;
 });
 </script>

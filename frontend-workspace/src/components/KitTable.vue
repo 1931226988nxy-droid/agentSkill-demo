@@ -13,7 +13,7 @@
         @finish="submitSearch"
       >
         <slot name="search" :form="form" :on-search="submitSearch" :get-data="resetAndSearch" />
-        <Button type="primary" html-type="submit">查询</Button>
+        <Button type="primary" html-type="submit">{{ messages.search }}</Button>
       </Form>
     </div>
     <Alert
@@ -24,7 +24,7 @@
       :message="refreshMessage"
     >
       <template #action>
-        <Button size="small" @click="query.refresh">重试</Button>
+        <Button size="small" @click="query.refresh">{{ messages.retry }}</Button>
       </template>
     </Alert>
     <Table
@@ -48,7 +48,7 @@
       <template v-if="!$slots.emptyText" #emptyText>
         <Empty :description="emptyDescription">
           <template v-if="request && requestError && !rows.length" #default>
-            <Button @click="query.refresh">重试</Button>
+            <Button @click="query.refresh">{{ messages.retry }}</Button>
           </template>
         </Empty>
       </template>
@@ -87,6 +87,8 @@ import {
 import { Alert, Button, Empty, Form, Grid, Table } from 'ant-design-vue';
 import KitPagination from './KitPagination.vue';
 import { getErrorMessage } from './internal/errorMessage.js';
+import { useTableSelection } from './internal/useTableSelection.js';
+import { useKitMessages } from './internal/messages.js';
 import {
   hasResponsiveColumn,
   prepareLocalColumns,
@@ -131,6 +133,7 @@ const emit = defineEmits([
   'request-error',
 ]);
 
+const messages = useKitMessages();
 const tableRef = ref();
 const slots = useSlots();
 const reservedSlots = new Set(['actions', 'search', 'pagination', 'bodyCell']);
@@ -143,46 +146,7 @@ function antSlotNames() {
 const hasRequest = computed(() => Boolean(props.request));
 const isClient = computed(() => !hasRequest.value && props.mode === 'client');
 
-// 临时隐藏勾选列时保留本地选择和通知入口，只有显式传入 selectedRowKeys 才交给宿主管理。
-const controlledSelection = computed(() => props.rowSelection?.selectedRowKeys !== undefined);
-const localKeys = shallowRef();
-let onLocalChange;
-watch(
-  () => ({
-    requestKey: props.requestKey,
-    controlled: controlledSelection.value,
-    visible: Boolean(props.rowSelection),
-    onChange: props.rowSelection?.onChange,
-  }),
-  (next, previous) => {
-    if (next.controlled) {
-      localKeys.value = undefined;
-      onLocalChange = undefined;
-      return;
-    }
-    if (next.requestKey !== previous?.requestKey && localKeys.value?.length) {
-      localKeys.value = [];
-      onLocalChange?.([], []);
-    }
-    if (next.visible) {
-      localKeys.value ??= props.rowSelection.defaultSelectedRowKeys ?? [];
-      onLocalChange = next.onChange;
-    }
-  },
-  { immediate: true },
-);
-const selection = computed(() => {
-  const options = props.rowSelection;
-  if (!options || controlledSelection.value) return options;
-  return {
-    ...options,
-    selectedRowKeys: localKeys.value,
-    onChange(keys, records) {
-      localKeys.value = keys;
-      options.onChange?.(keys, records);
-    },
-  };
-});
+const selection = useTableSelection(props);
 
 const { query, cancelRequest } = createTableQuery({
   initialFilters: props.initialQuery,
@@ -205,12 +169,12 @@ page.value = props.page;
 // 全局提示会自动消失，旧行旁仍需标明数据状态。错误原因只展示一次。
 const refreshMessage = computed(() => {
   if (!props.request || !query.items.value.length || !requestError.value) return '';
-  const message = getErrorMessage(requestError.value, '请稍后重试');
-  return `刷新失败，当前显示上次查询结果。${message}`;
+  const message = getErrorMessage(requestError.value, messages.value.retryLater);
+  return messages.value.refreshFailed + message;
 });
 const emptyDescription = computed(() => {
   const error = props.request ? requestError.value : props.error;
-  return error ? '加载失败' : props.emptyText;
+  return error ? messages.value.loadFailed : props.emptyText;
 });
 
 onMounted(() => {
@@ -319,10 +283,6 @@ const pagerOptions = computed(() => {
   return options;
 });
 
-function pageAfterResize(requestedPage, nextSize) {
-  return nextSize === pageSize.value ? requestedPage : 1;
-}
-
 function clampLocalPage(requestedPage, size) {
   const current = Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1;
   const lastPage = Math.max(1, Math.ceil(resultTotal.value / size));
@@ -343,7 +303,7 @@ function changePage(value, size = pageSize.value) {
   if (![requestedPage, nextSize].every((n) => Number.isInteger(n) && n > 0)) return;
 
   const sizeChanged = nextSize !== pageSize.value;
-  let nextPage = pageAfterResize(requestedPage, nextSize);
+  let nextPage = sizeChanged ? 1 : requestedPage;
   if (isClient.value) nextPage = clampLocalPage(nextPage, nextSize);
   if (!setPagination(nextPage, nextSize)) return;
 
@@ -388,7 +348,9 @@ function syncFromProps(next, previous) {
   if (previous.hasRequest && !next.hasRequest) cancelRequest();
 
   // 父级同时指定页码和页容量时，以指定页码为准。同步回写不再触发 page-change。
-  const nextPage = pageChanged ? next.page : pageAfterResize(page.value, nextSize);
+  let nextPage = page.value;
+  if (pageChanged) nextPage = next.page;
+  else if (nextSize !== pageSize.value) nextPage = 1;
   if (!setPagination(nextPage, nextSize)) return;
   if (sizeChanged && nextPage !== next.page) emit('update:page', nextPage);
   if (next.hasRequest) query.refresh();

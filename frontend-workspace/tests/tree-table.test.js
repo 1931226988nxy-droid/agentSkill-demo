@@ -51,6 +51,52 @@ describe('树搜索的展开状态', () => {
     expect(loadData).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])(
+    '搜索中首次收到根节点，清空搜索后不会重复请求同一目录（受控 %s）',
+    async (controlled) => {
+      let finish;
+      const loadData = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+      const wrapper = mount(KitTree, {
+        props: { loadData },
+        attrs: controlled ? { expandedKeys: [] } : {},
+      });
+      const search = wrapper.get('input');
+      await search.setValue('总部');
+      await wrapper.setProps({ treeData: [{ key: 0, title: '总部' }] });
+      await wrapper.get('.ant-tree-switcher_close').trigger('click');
+      if (controlled) await wrapper.setProps({ expandedKeys: [0] });
+      expect(loadData).toHaveBeenCalledTimes(1);
+
+      await search.setValue('');
+      await flushPromises();
+      if (!controlled) await wrapper.get('.ant-tree-switcher_close').trigger('click');
+      finish();
+      await flushPromises();
+      expect(loadData).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    { 'default-expand-all': true },
+    { defaultExpandedKeys: [2] },
+    { 'default-expanded-keys': [3] },
+  ])('搜索中首次收到懒加载数据，清空后应用完整树的默认展开配置 %o', async (attrs) => {
+    const wrapper = mount(KitTree, {
+      props: { loadData: async () => {} },
+      attrs: { motion: false, ...attrs },
+    });
+    await wrapper.get('input').setValue('总部');
+    await wrapper.setProps({ treeData });
+    expect(wrapper.text()).not.toContain('地区财务');
+    await wrapper.get('input').setValue('');
+    expect(wrapper.text()).toContain('地区财务');
+    expect(wrapper.text().includes('总部财务')).toBe(Boolean(attrs['default-expand-all']));
+    await nextTick();
+    const branch = wrapper.findAll('.ant-tree-treenode').find((node) => node.text() === '分公司');
+    await branch.get('.ant-tree-switcher_open').trigger('click');
+    expect(wrapper.text()).not.toContain('地区财务');
+  });
+
   it('清空无匹配的搜索时，不重复加载正在请求或已经返回空结果的目录', async () => {
     let finish;
     const loadData = vi.fn(() => new Promise((resolve) => (finish = resolve)));

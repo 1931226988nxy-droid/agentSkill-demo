@@ -218,6 +218,8 @@ it.each([KitUpload, KitImageUpload, KitTableUpload])(
     const validator = () => new Promise((resolve) => (finishValidation = resolve));
     const submit = vi.fn(() => new Promise((resolve) => (finishSave = resolve)));
     const upload = vi.fn(() => new Promise(() => {}));
+    let finishPreview;
+    const previewFile = () => new Promise((resolve) => (finishPreview = resolve));
     wrapper = mount(KitFormModal, {
       props: {
         open: true,
@@ -233,6 +235,7 @@ it.each([KitUpload, KitImageUpload, KitTableUpload])(
           h(Uploader, {
             fileList: model.files,
             'onUpdate:fileList': (files) => (model.files = files),
+            ...(Uploader === KitUpload && { listType: 'picture', previewFile }),
             upload,
           }),
         ],
@@ -254,7 +257,14 @@ it.each([KitUpload, KitImageUpload, KitTableUpload])(
     await flushPromises();
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit.mock.calls[0][0].files[0].percent).toBe(12);
+    if (Uploader === KitUpload) {
+      finishPreview('data:image/png;base64,dGVzdA==');
+      await flushPromises();
+    }
     onProgress(35);
+    if (Uploader === KitUpload) {
+      expect(wrapper.vm.model.files[0].thumbUrl).toBe('data:image/png;base64,dGVzdA==');
+    }
     finishSave('已保存');
     await flushPromises();
     expect(wrapper.emitted('update:open')).toEqual([[false]]);

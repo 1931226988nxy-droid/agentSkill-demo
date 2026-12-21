@@ -11,8 +11,8 @@
     :closable="!loading"
     :mask-closable="false"
     :wrap-class-name="['kit-editor', wrapClassName].filter(Boolean).join(' ')"
-    ok-text="保存"
-    cancel-text="取消"
+    :ok-text="messages.save"
+    :cancel-text="messages.cancel"
     @ok="save"
     @cancel="cancel()"
   >
@@ -30,11 +30,13 @@
       <slot :model="model" :loading="loading" />
     </Form>
     <Alert v-if="errorMessage" ref="errorAlert" type="error" show-icon :message="errorMessage" />
-    <Alert v-if="discardOpen" type="warning" show-icon message="有尚未保存的修改，是否放弃？">
+    <Alert v-if="discardOpen" type="warning" show-icon :message="messages.discardPrompt">
       <template #action>
         <Space>
-          <Button danger @click="cancel(true)">放弃修改</Button>
-          <Button ref="continueButton" @click="discardOpen = false">继续编辑</Button>
+          <Button danger @click="cancel(true)">{{ messages.discard }}</Button>
+          <Button ref="continueButton" @click="discardOpen = false">
+            {{ messages.continueEditing }}
+          </Button>
         </Space>
       </template>
     </Alert>
@@ -49,6 +51,7 @@ import { useAsyncTask } from '../hooks/index.js';
 import { useFieldSnapshot } from '../hooks/useFieldSnapshot.js';
 import { getErrorMessage } from './internal/errorMessage.js';
 import { provideFormUploads } from './internal/formUploads.js';
+import { useKitMessages } from './internal/messages.js';
 import KitModal from './KitModal.vue';
 
 // 在 KitModal 中管理编辑草稿、校验与异步保存。字段由默认插槽使用 model 和 loading 渲染。
@@ -67,6 +70,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:open', 'update:fullscreen', 'saved', 'cancel', 'error']);
 
+const messages = useKitMessages();
 const model = ref({});
 const scope = getCurrentScope();
 const formRef = ref();
@@ -80,9 +84,9 @@ const uploadError = computed(() => (props.allowIncompleteUploads ? '' : getUploa
 const errorMessage = computed(() =>
   showUploadError.value ? uploadError.value : submitError.value,
 );
-// 存草稿时，上传百分比变化不影响校验。附件增删、改名、完成或失败仍属于草稿变更。
+// 本地文件上传时，进度和 Ant 异步生成的缩略图只用于展示，不影响草稿保存。
 const draft = useFieldSnapshot(model, (field, key) => {
-  if (key !== 'percent' || !props.allowIncompleteUploads) return false;
+  if (!props.allowIncompleteUploads || (key !== 'percent' && key !== 'thumbUrl')) return false;
   return field.status === 'uploading' && field.originFileObj instanceof Blob;
 });
 let baseline;
@@ -135,7 +139,7 @@ const {
   if (signal.aborted || !checkUploads()) return;
   // 自定义字段可在异步校验期间回填，改动后的草稿须由下一次保存重新校验。
   if (draft.value !== submitted) {
-    submitError.value = '校验期间表单内容已更新，请确认后再次保存。';
+    submitError.value = messages.value.draftChanged;
     scrollToAlert();
     return;
   }
@@ -176,7 +180,7 @@ async function save() {
   } catch (cause) {
     // 切换记录或关闭弹窗才忽略结果。适配器自己的超时也可能抛出 AbortError。
     if (!isCurrent()) return;
-    submitError.value = getErrorMessage(cause, '保存失败，请重试');
+    submitError.value = getErrorMessage(cause, messages.value.saveFailed);
     if (submitError.value) scrollToAlert();
     emit('error', cause);
   }

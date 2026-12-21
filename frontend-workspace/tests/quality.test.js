@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
+import { h } from 'vue';
 import { Table, Upload } from 'ant-design-vue';
-import { KitPagePanel, KitQueryBar, KitTable, KitUpload } from 'frontend-kit/components';
+import {
+  KitFormModal,
+  KitPagePanel,
+  KitProvider,
+  KitQueryBar,
+  KitTable,
+  KitTree,
+  KitUpload,
+} from 'frontend-kit/components';
 import { debounce, findTreeNode } from 'frontend-kit/utils';
 import { createAntTheme } from 'frontend-kit/theme';
 
@@ -16,6 +25,59 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('查询与反馈交互', () => {
+  it('公共文案按宿主覆盖，省略或清空的按钮仍有默认名称', async () => {
+    const wrapper = render(KitProvider, {
+      props: {
+        messages: { search: '查找资源', loadFailed: '资源不可用', treeNoMatch: '没有分类' },
+      },
+      slots: {
+        default: () => [
+          h(KitQueryBar),
+          h(KitTable, { error: true }, { search: () => h('input') }),
+          h(KitTree),
+        ],
+      },
+    });
+    expect(wrapper.findComponent(KitQueryBar).text()).toContain('查找资源');
+    expect(wrapper.findComponent(KitTable).text()).toContain('查找资源');
+    expect(wrapper.text()).toContain('资源不可用');
+    expect(wrapper.text()).toContain('没有分类');
+    await wrapper.setProps({ messages: { search: '  ', reset: '清除条件' } });
+    expect(wrapper.text().replace(/\s/g, '')).toContain('查询清除条件');
+    expect(wrapper.text()).toContain('加载失败');
+  });
+
+  it('编辑弹窗继承文案，空的失败提示不会让未完成的附件通过校验', async () => {
+    const submit = vi.fn();
+    const wrapper = render(KitProvider, {
+      props: { messages: { save: '提交申请', cancel: '返回列表', uploadFailed: '' } },
+      slots: {
+        default: () =>
+          h(
+            KitFormModal,
+            { open: true, submit },
+            {
+              default: () =>
+                h(KitUpload, {
+                  upload: vi.fn(),
+                  fileList: [{ uid: 'a', name: 'a.pdf', status: 'error' }],
+                }),
+            },
+          ),
+      },
+    });
+    await flushPromises();
+    const footer = document.querySelector('.ant-modal-footer');
+    expect(footer.textContent).toContain('返回列表');
+    expect(footer.textContent).toContain('提交申请');
+    footer.querySelector('.ant-btn-primary').click();
+    await flushPromises();
+    expect(submit).not.toHaveBeenCalled();
+    expect(document.querySelector('.ant-alert').textContent).toContain('存在上传失败的附件');
+    await wrapper.setProps({ messages: { uploadFailed: '请先处理附件' } });
+    expect(document.querySelector('.ant-alert').textContent).toContain('请先处理附件');
+  });
+
   it('查询提交与重置独立触发，加载时禁用重置', async () => {
     const wrapper = render(KitQueryBar, { slots: { default: '<input name="keyword" />' } });
     await wrapper.find('form').trigger('submit');
