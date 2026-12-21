@@ -188,7 +188,13 @@ export function createHttpClient({
       if (response.status === 204) return null;
       if (responseType !== 'json') return response[responseType]();
       if (method.toUpperCase() === 'HEAD' || response.status === 205) return null;
-      details = await response.json();
+      try {
+        details = await response.json();
+      } catch (cause) {
+        // JSON 解析错误可能带有响应正文。取消请求和读取失败仍交给调用方按原类型处理。
+        if (cause?.name !== 'SyntaxError') throw cause;
+        throw new SyntaxError('响应格式异常，请稍后重试', { cause });
+      }
     } else {
       // 鉴权回调和错误解析都可以独立读取一次响应体。
       try {

@@ -63,7 +63,6 @@ export function getDownloadName(contentDisposition, fallback = 'download') {
 export async function parseDownloadResponse(response, fallbackName = 'download') {
   if (typeof response?.blob !== 'function') throw new TypeError('下载请求应返回 Response');
   if (!response.ok) throw new HttpError(`下载失败（${response.status}）`, response.status);
-  if (response.status === 204 || response.status === 205) throw new Error('没有可下载的内容');
 
   const blob = await response.blob();
   if (blob.size === 0) throw new Error('没有可下载的内容');

@@ -33,9 +33,11 @@ describe('文件响应与提示', () => {
 
   it('拒绝无内容、非成功响应和问题详情响应', async () => {
     await expect(parseDownloadResponse(new Response(''))).rejects.toThrow('没有可下载');
-    await expect(parseDownloadResponse(new Response(null, { status: 205 }))).rejects.toThrow(
-      '没有可下载',
-    );
+    for (const status of [204, 205]) {
+      await expect(parseDownloadResponse(new Response(null, { status }))).rejects.toThrow(
+        '没有可下载',
+      );
+    }
     await expect(
       parseDownloadResponse(new Response('oops', { status: 403 })),
     ).rejects.toMatchObject({ status: 403 });
@@ -57,6 +59,23 @@ describe('文件响应与提示', () => {
       message: '下载响应格式异常，请稍后重试',
       cause: expect.any(SyntaxError),
     });
+  });
+
+  it('普通请求的成功响应不是有效 JSON 时，错误文案不包含响应正文', async () => {
+    const request = createHttpClient({ fetch: async () => new Response('internal diagnostic') });
+    await expect(request('/test')).rejects.toMatchObject({
+      name: 'SyntaxError',
+      message: '响应格式异常，请稍后重试',
+      cause: { name: 'SyntaxError' },
+    });
+  });
+
+  it('读取成功响应期间取消请求，保留原始异常', async () => {
+    const response = new Response();
+    const aborted = new DOMException('请求已取消', 'AbortError');
+    vi.spyOn(response, 'json').mockRejectedValue(aborted);
+    const request = createHttpClient({ fetch: async () => response });
+    await expect(request('/test')).rejects.toBe(aborted);
   });
 
   it('自定义提示接收用户文案和原始错误', async () => {
