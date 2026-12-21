@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { h, ref } from 'vue';
 import { KitPagination, KitTable } from 'frontend-kit/components';
+import { prepareLocalColumns } from '../src/components/internal/tableColumns.js';
 
 enableAutoUnmount(afterEach);
 
@@ -32,8 +33,394 @@ function deferred() {
   return { promise, resolve };
 }
 
+function mockWideScreen(initial) {
+  const handlers = new Set();
+  let wide = initial;
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+    const desktop = query.includes('1200px');
+    return {
+      media: query,
+      matches: desktop && wide,
+      addListener(listener) {
+        if (desktop) handlers.add(listener);
+      },
+      removeListener(listener) {
+        handlers.delete(listener);
+      },
+    };
+  });
+  return async (matches) => {
+    wide = matches;
+    handlers.forEach((listener) => listener({ matches }));
+    await flushPromises();
+  };
+}
+
 describe('KitTable 自主管理查询', () => {
-  it('翻页失败时清除旧页行，保留目标页与重试条件', async () => {
+  it('无查询栏、无分页时，首查失败也能从空状态重试', async () => {
+    const request = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('连接中断'))
+      .mockResolvedValueOnce(pageResult('重试成功'));
+    const wrapper = renderTable({ request, pagination: false });
+    await flushPromises();
+    await wrapper.get('.ant-empty button').trigger('click');
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.lastCall[0]).toEqual(request.mock.calls[0][0]);
+    expect(displayed(wrapper)).toEqual(['重试成功']);
+    expect(wrapper.find('.ant-empty').exists()).toBe(false);
+  });
+
+  it('同条件刷新失败保留旧行并回传原始异常，已提示过的错误不重复显示', async () => {
+    const network = new Error('连接中断');
+    const notified = Object.assign(new Error('已提示'), { notified: true });
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(pageResult('上一次结果'))
+      .mockRejectedValueOnce(network)
+      .mockRejectedValueOnce(notified)
+      .mockRejectedValueOnce(null)
+      .mockResolvedValueOnce(pageResult('更新结果'));
+    const wrapper = renderTable({ request });
+    await flushPromises();
+    await wrapper.vm.onSearch();
+    expect(displayed(wrapper)).toEqual(['上一次结果']);
+    const warning = wrapper.get('.kit-table__refresh-error');
+    expect(warning.text()).toContain('上次查询结果');
+    expect(warning.text()).toContain('连接中断');
+    expect(wrapper.emitted('request-error')[0][0]).toBe(network);
+    await wrapper.vm.onSearch();
+    expect(wrapper.get('.kit-table__refresh-error .ant-alert-message').text()).toBe(
+      '刷新失败，当前显示上次查询结果。',
+    );
+    expect(wrapper.text()).not.toContain('已提示');
+    expect(wrapper.emitted('request-error')[1][0]).toBe(notified);
+    await wrapper.vm.onSearch();
+    expect(wrapper.get('.kit-table__refresh-error').text()).toContain('刷新失败');
+    expect(wrapper.emitted('request-error')[2]).toEqual([null]);
+    await wrapper.get('.kit-table__refresh-error button').trigger('click');
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['更新结果']);
+    expect(wrapper.find('.kit-table__refresh-error').exists()).toBe(false);
+    expect(wrapper.emitted('request-error')).toHaveLength(3);
+  });
+
+  it('已失效的请求迟到报错不会显示刷新提示或发出错误事件', async () => {
+    const old = deferred();
+    const request = vi
+      .fn()
+      .mockReturnValueOnce(old.promise.then(() => Promise.reject(new Error('旧错误'))))
+      .mockResolvedValueOnce(pageResult('最新数据'));
+    const wrapper = renderTable({ request, requestKey: 1 });
+    await wrapper.setProps({ requestKey: 2 });
+    await flushPromises();
+    old.resolve();
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['最新数据']);
+    expect(wrapper.find('.kit-table__refresh-error').exists()).toBe(false);
+    expect(wrapper.emitted('request-error')).toBeUndefined();
+  });
+
+  it('数据源切换只清空一次已有的非受控选择，并通知批量操作入口', async () => {
+    const onChange = vi.fn();
+    const request = vi.fn(async () => ({ items: [row(1, '同一主键')], total: 2 }));
+    const wrapper = renderTable({
+      request,
+      requestKey: '甲',
+      rowSelection: { onChange, preserveSelectedRowKeys: true },
+    });
+    await flushPromises();
+    const checkbox = () => wrapper.get('tbody input[type="checkbox"]');
+    await checkbox().setValue(true);
+    expect(onChange.mock.lastCall[0]).toEqual([1]);
+    await wrapper.vm.onSearch();
+    await wrapper.setProps({ request: async () => request() });
+    expect(checkbox().element.checked).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await wrapper.setProps({ requestKey: '乙' });
+    await flushPromises();
+    expect(checkbox().element.checked).toBe(false);
+    expect(onChange.mock.lastCall).toEqual([[], []]);
+    await wrapper.setProps({ requestKey: '丙' });
+    await flushPromises();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('同一来源临时隐藏勾选列，恢复后仍保留批量操作的选择', async () => {
+    const onChange = vi.fn();
+    const rowSelection = { onChange, defaultSelectedRowKeys: [2] };
+    const wrapper = renderTable({
+      dataSource: [row(1, '甲'), row(2, '乙')],
+      rowSelection,
+    });
+    const checkboxes = () => wrapper.findAll('tbody input[type="checkbox"]');
+    await checkboxes()[0].setValue(true);
+    expect(onChange.mock.lastCall[0]).toEqual([2, 1]);
+    await wrapper.setProps({ rowSelection: undefined });
+    expect(checkboxes()).toHaveLength(0);
+    await wrapper.setProps({ rowSelection });
+    expect(checkboxes().map((box) => box.element.checked)).toEqual([true, true]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])(
+    '隐藏勾选列时切换来源只清空一次批量选择（同时切换 %s）',
+    async (together) => {
+      const onChange = vi.fn();
+      const rowSelection = { onChange };
+      const wrapper = renderTable({
+        requestKey: '甲',
+        dataSource: [row(1, '同一主键')],
+        rowSelection,
+      });
+      const checkbox = () => wrapper.get('tbody input[type="checkbox"]');
+      await checkbox().setValue(true);
+      await wrapper.setProps({ rowSelection: undefined, requestKey: together ? '乙' : '甲' });
+      if (!together) await wrapper.setProps({ requestKey: '乙' });
+      expect(onChange.mock.lastCall).toEqual([[], []]);
+      await wrapper.setProps({ requestKey: '丙' });
+      await wrapper.setProps({ rowSelection });
+      expect(checkbox().element.checked).toBe(false);
+      expect(onChange).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('切换来源后不沿用上一来源的原生列筛选', async () => {
+    const column = {
+      dataIndex: 'name',
+      filters: [{ text: '甲', value: '甲' }],
+      onFilter: (name, record) => record.name === name,
+    };
+    const wrapper = renderTable({
+      requestKey: '甲',
+      request: async () => pageResult('甲'),
+      columns: [{ ...column, defaultFilteredValue: ['甲'] }],
+    });
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['甲']);
+    await wrapper.setProps({
+      requestKey: '乙',
+      request: async () => pageResult('乙'),
+      columns: [column],
+    });
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['乙']);
+  });
+
+  it('数据源切换尊重宿主的受控选择，接管本地选择时不发送清空通知', async () => {
+    const onChange = vi.fn();
+    const request = async () => ({ items: [row(1, '同一主键')], total: 1 });
+    const wrapper = renderTable({
+      request,
+      requestKey: 0,
+      rowSelection: { onChange, defaultSelectedRowKeys: [1] },
+    });
+    await flushPromises();
+    const checked = () => wrapper.get('tbody input[type="checkbox"]').element.checked;
+    expect(checked()).toBe(true);
+    await wrapper.setProps({ requestKey: 1, rowSelection: { onChange, selectedRowKeys: [1] } });
+    await flushPromises();
+    expect(checked()).toBe(true);
+    await wrapper.setProps({ requestKey: 2 });
+    await flushPromises();
+    expect(checked()).toBe(true);
+    await wrapper.setProps({ rowSelection: { onChange, selectedRowKeys: [] } });
+    expect(checked()).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    await wrapper.setProps({ rowSelection: { onChange } });
+    expect(checked()).toBe(false);
+    await wrapper.get('tbody input[type="checkbox"]').setValue(true);
+    await wrapper.setProps({ rowSelection: undefined });
+    await wrapper.setProps({ requestKey: 3, rowSelection: { onChange, selectedRowKeys: [] } });
+    await flushPromises();
+    expect(checked()).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('本地异步加载保留恢复的页码，完成后即使仍为空也要修正页码', async () => {
+    const wrapper = renderTable({ mode: 'client', page: 3, pageSize: 2, loading: true });
+    expect(wrapper.emitted('page-change')).toBeUndefined();
+    const dataSource = Array.from({ length: 6 }, (_, id) => row(id, String(id + 1)));
+    await wrapper.setProps({ dataSource, loading: false });
+    expect(displayed(wrapper)).toEqual(['5', '6']);
+    expect(wrapper.emitted('update:page')).toBeUndefined();
+    await wrapper.setProps({ loading: true, dataSource: [] });
+    expect(wrapper.emitted('page-change')).toBeUndefined();
+    await wrapper.setProps({ loading: false });
+    expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 2 }]]);
+  });
+
+  it('本地受控列筛选改变时回首页，重建等价列和多选顺序变化不重置', async () => {
+    const grouped = (filteredValue) => [
+      {
+        title: '分组',
+        children: [
+          {
+            dataIndex: 'id',
+            filteredValue,
+            filters: [0, 1, 2].map((value) => ({ text: String(value), value })),
+            onFilter: (value, record) => record.id % 3 === value,
+          },
+        ],
+      },
+    ];
+    const wrapper = renderTable({
+      mode: 'client',
+      page: 2,
+      pageSize: 2,
+      dataSource: Array.from({ length: 12 }, (_, id) => row(id, String(id))),
+      columns: grouped([0, 1]),
+    });
+    expect(displayed(wrapper)).toEqual(['3', '4']);
+    await wrapper.setProps({ columns: grouped([1, 0]) });
+    expect(wrapper.emitted('page-change')).toBeUndefined();
+    await wrapper.setProps({ columns: grouped([0, 2]) });
+    expect(displayed(wrapper)).toEqual(['0', '2']);
+    expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 2 }]]);
+    await wrapper.get('.ant-pagination-next button').trigger('click');
+    await wrapper.setProps({ columns: grouped(null) });
+    expect(displayed(wrapper)).toEqual(['0', '1']);
+    expect(wrapper.emitted('page-change')).toHaveLength(3);
+  });
+
+  it('默认筛选和回填值按实际选项比较，筛选不变时保留页码，清空后回首页', async () => {
+    const column = {
+      dataIndex: 'id',
+      filters: [{ text: '奇数', value: 1 }],
+      onFilter: (value, record) => record.id % 2 === value,
+    };
+    const defaults = { ...column, defaultFilteredValue: [1] };
+    const wrapper = renderTable({
+      mode: 'client',
+      page: 2,
+      pageSize: 2,
+      dataSource: Array.from({ length: 16 }, (_, id) => row(id, String(id))),
+      columns: [defaults],
+    });
+    expect(displayed(wrapper)).toEqual(['5', '7']);
+    for (const next of [{ filteredValue: [1] }, { filteredValue: ['1'] }, defaults]) {
+      await wrapper.setProps({ columns: [{ ...column, ...next }] });
+      expect(displayed(wrapper)).toEqual(['5', '7']);
+      expect(wrapper.emitted('page-change')).toBeUndefined();
+    }
+    await wrapper.setProps({ columns: [{ ...defaults, filteredValue: null }] });
+    expect(displayed(wrapper)).toEqual(['0', '1']);
+    expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 2 }]]);
+  });
+
+  it('自定义筛选没有菜单选项时保留原值类型', async () => {
+    const column = {
+      dataIndex: 'id',
+      customFilterDropdown: true,
+      onFilter: (value, record) => record.id % 2 === (typeof value === 'number' ? 1 : 0),
+    };
+    const wrapper = renderTable({
+      mode: 'client',
+      page: 2,
+      pageSize: 1,
+      dataSource: Array.from({ length: 4 }, (_, id) => row(id, String(id))),
+      columns: [{ ...column, filteredValue: [1] }],
+    });
+    expect(displayed(wrapper)).toEqual(['3']);
+    await wrapper.setProps({ columns: [{ ...column, filteredValue: ['1'] }] });
+    expect(displayed(wrapper)).toEqual(['0']);
+    expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 1 }]]);
+  });
+
+  it('关闭本地分页时只执行 Ant 的列筛选，重新开启分页后按匹配总数切页', async () => {
+    const onFilter = vi.fn((value, record) => record.id > value);
+    const wrapper = renderTable({
+      mode: 'client',
+      pagination: false,
+      pageSize: 1,
+      dataSource: [row(1, '甲'), row(2, '乙'), row(3, '丙')],
+      columns: [
+        {
+          dataIndex: 'name',
+          filteredValue: [1],
+          filters: [{ text: '大于 1', value: 1 }],
+          onFilter,
+        },
+      ],
+    });
+    expect(displayed(wrapper)).toEqual(['乙', '丙']);
+    expect(onFilter).toHaveBeenCalledTimes(3);
+    onFilter.mockClear();
+    await wrapper.setProps({ pagination: true });
+    expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
+    expect(displayed(wrapper)).toEqual(['乙']);
+    expect(onFilter).toHaveBeenCalledTimes(3);
+  });
+
+  it('分页复用列筛选时，原地编辑记录和外部筛选依赖变化会重新计算', async () => {
+    const rows = ref([row(1, '甲'), row(2, '乙'), row(3, '丙')]);
+    const excluded = ref('乙');
+    const onFilter = vi.fn(
+      (value, record) => record.name !== excluded.value && record.name === value,
+    );
+    const wrapper = renderTable({
+      mode: 'client',
+      dataSource: rows.value,
+      pageSize: 5,
+      columns: [{ children: [{ dataIndex: 'name', filteredValue: ['甲', '乙'], onFilter }] }],
+    });
+    expect(displayed(wrapper)).toEqual(['甲']);
+    expect(onFilter).toHaveBeenCalledTimes(5);
+    rows.value[0].name = '乙';
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual([]);
+    excluded.value = '丙';
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['乙', '乙']);
+    expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
+  });
+
+  it('多选只复用已判断过的结果，改选时继续检查被跳过的值、新选项和新记录', () => {
+    const rows = [row(1, '甲乙'), row(2, '乙'), row(3, '丙')];
+    const onFilter = vi.fn((value, record) => record.name.includes(value));
+    const column = { dataIndex: 'name', filteredValue: ['甲', '乙'], onFilter };
+    const table = prepareLocalColumns([column], {}, {}, rows);
+    const testRow = table.columns[0].onFilter;
+    expect(table.total).toBe(2);
+    expect(onFilter).toHaveBeenCalledTimes(5);
+
+    expect(testRow('甲', rows[0])).toBe(true);
+    expect(testRow('甲', rows[1])).toBe(false);
+    expect(testRow('乙', rows[1])).toBe(true);
+    expect(testRow('乙', rows[2])).toBe(false);
+    expect(onFilter).toHaveBeenCalledTimes(5);
+
+    expect(testRow('乙', rows[0])).toBe(true);
+    expect(testRow('丙', rows[2])).toBe(true);
+    expect(testRow('甲', row(4, '甲'))).toBe(true);
+    expect(onFilter).toHaveBeenCalledTimes(8);
+  });
+
+  it('原地编辑记录后，排序事件保留的旧列也能按新值判断', async () => {
+    const rows = ref([row(1, '甲'), row(2, '乙')]);
+    const wrapper = renderTable({
+      mode: 'client',
+      dataSource: rows.value,
+      columns: [
+        {
+          dataIndex: 'name',
+          sorter: (a, b) => a.id - b.id,
+          filteredValue: ['甲'],
+          onFilter: (value, record) => record.name === value,
+        },
+      ],
+    });
+    await wrapper.get('.ant-table-column-sorters').trigger('click');
+    const sorter = wrapper.emitted('change')[0][2];
+    expect(sorter.column.onFilter('甲', rows.value[0])).toBe(true);
+    rows.value[0].name = '乙';
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual([]);
+    expect(sorter.column.onFilter('甲', rows.value[0])).toBe(false);
+  });
+
+  it('翻页失败时按原条件重试当前页，点击查询才提交草稿并回首页', async () => {
     const pending = deferred();
     const request = vi
       .fn()
@@ -43,6 +430,7 @@ describe('KitTable 自主管理查询', () => {
           throw new Error('服务暂不可用');
         }),
       )
+      .mockResolvedValueOnce(pageResult('甲的第二页', 2))
       .mockResolvedValueOnce(pageResult('乙', 2));
     const wrapper = renderTable(
       { request, pageSize: 1, initialQuery: { keyword: '已提交' } },
@@ -50,35 +438,110 @@ describe('KitTable 自主管理查询', () => {
     );
     await flushPromises();
     expect(displayed(wrapper)).toEqual(['1甲']);
-    await wrapper.get('input[aria-label="关键词"]').setValue('未提交');
+    const input = wrapper.get('input[aria-label="关键词"]');
+    await input.setValue('乙');
     await wrapper.get('.ant-pagination-next button').trigger('click');
+    expect(request.mock.lastCall[0]).toEqual({ page: 2, pageSize: 1, keyword: '已提交' });
     expect(displayed(wrapper)).toEqual([]);
     pending.resolve();
     await flushPromises();
     expect(displayed(wrapper)).toEqual([]);
-    expect(wrapper.getComponent(KitPagination).props()).toMatchObject({ page: 2, total: 2 });
-    await wrapper.get('[role="alert"] button').trigger('click');
+    expect(wrapper.get('.ant-empty-description').text()).toBe('加载失败');
+    expect(wrapper.emitted('request-error')[0][0].message).toBe('服务暂不可用');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    await wrapper.get('.ant-empty button').trigger('click');
     await flushPromises();
+    expect(request).toHaveBeenCalledTimes(3);
     expect(request.mock.lastCall[0]).toEqual({ page: 2, pageSize: 1, keyword: '已提交' });
-    expect(displayed(wrapper)).toEqual(['2乙']);
+    expect(displayed(wrapper)).toEqual(['2甲的第二页']);
+    expect(input.element.value).toBe('乙');
+    expect(wrapper.getComponent(KitPagination).props()).toMatchObject({ page: 2, total: 2 });
+
+    await wrapper.get('button[type="submit"]').trigger('click');
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request.mock.lastCall[0]).toEqual({ page: 1, pageSize: 1, keyword: '乙' });
+    expect(displayed(wrapper)).toEqual(['1乙']);
+    expect(wrapper.text()).not.toContain('加载失败');
+  });
+
+  it.each([false, true])(
+    '响应式列首次显示和切换断点时保留有效页码（加载中 %s）',
+    async (loading) => {
+      const setWide = mockWideScreen(true);
+      const dataSource = Array.from({ length: 12 }, (_, id) => row(id, String(id)));
+      const filterColumn = {
+        dataIndex: 'id',
+        filteredValue: [0],
+        filters: [{ text: '偶数', value: 0 }],
+        onFilter: (value, record) => record.id % 2 === value,
+      };
+      const wrapper = renderTable({
+        mode: 'client',
+        page: 3,
+        pageSize: 2,
+        loading,
+        dataSource: loading ? [] : dataSource,
+        columns: [...columns, { title: '分组', responsive: ['xl'], children: [filterColumn] }],
+      });
+      await flushPromises();
+      expect(wrapper.emitted('page-change')).toBeUndefined();
+      if (loading) await wrapper.setProps({ dataSource, loading: false });
+      const pager = () => wrapper.getComponent(KitPagination).props();
+      expect(pager()).toMatchObject({ page: 3, total: 6 });
+      expect(displayed(wrapper)).toEqual(['8', '8', '10', '10']);
+      await setWide(false);
+      expect(pager()).toMatchObject({ page: 3, total: 12 });
+      expect(displayed(wrapper)).toEqual(['4', '5']);
+      const hiddenColumn = {
+        ...filterColumn,
+        filteredValue: [1],
+        filters: [{ text: '奇数', value: 1 }],
+      };
+      await wrapper.setProps({
+        columns: [...columns, { title: '分组', responsive: ['xl'], children: [hiddenColumn] }],
+      });
+      expect(pager()).toMatchObject({ page: 3, total: 12 });
+      await setWide(true);
+      expect(pager()).toMatchObject({ page: 3, total: 6 });
+      expect(displayed(wrapper)).toEqual(['9', '9', '11', '11']);
+      expect(wrapper.emitted('update:page')).toBeUndefined();
+      expect(wrapper.emitted('page-change')).toBeUndefined();
+
+      await setWide(false);
+      await wrapper.get('.ant-pagination-next button').trigger('click');
+      expect(pager().page).toBe(4);
+      await setWide(true);
+      expect(pager().page).toBe(3);
+      expect(wrapper.emitted('page-change')).toEqual([
+        [{ page: 4, pageSize: 2 }],
+        [{ page: 3, pageSize: 2 }],
+      ]);
+    },
+  );
+
+  it('本地加载期间回填受控筛选保留路由页码，加载完成后修改筛选仍回首页', async () => {
+    const byParity = (value) => [
+      {
+        dataIndex: 'id',
+        filteredValue: [value],
+        filters: [0, 1].map((key) => ({ value: key, text: String(key) })),
+        onFilter: (key, record) => record.id % 2 === key,
+      },
+    ];
+    const wrapper = renderTable({ mode: 'client', page: 3, pageSize: 2, loading: true });
+    await wrapper.setProps({ columns: byParity(0) });
+    expect(wrapper.emitted('update:page')).toBeUndefined();
+    const dataSource = Array.from({ length: 12 }, (_, id) => row(id, String(id)));
+    await wrapper.setProps({ dataSource, loading: false });
+    expect(displayed(wrapper)).toEqual(['8', '10']);
+    await wrapper.setProps({ columns: byParity(1) });
+    expect(displayed(wrapper)).toEqual(['1', '3']);
+    expect(wrapper.emitted('page-change')).toEqual([[{ page: 1, pageSize: 2 }]]);
   });
 
   it('响应式分组及子列显隐时，初始筛选、表格行与公共分页总数一致', async () => {
-    const handlers = new Set();
-    let wide = false;
-    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
-      const desktop = query.includes('1200px');
-      return {
-        media: query,
-        matches: desktop && wide,
-        addListener(listener) {
-          if (desktop) handlers.add(listener);
-        },
-        removeListener(listener) {
-          handlers.delete(listener);
-        },
-      };
-    });
+    const setWide = mockWideScreen(false);
     const filterColumn = {
       title: '宽屏筛选',
       dataIndex: 'id',
@@ -97,9 +560,7 @@ describe('KitTable 自主管理查询', () => {
     expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
     await wrapper.get('.ant-pagination-next button').trigger('click');
     expect(displayed(wrapper)).toEqual(['乙']);
-    wide = true;
-    handlers.forEach((listener) => listener({ matches: wide }));
-    await flushPromises();
+    await setWide(true);
     expect(displayed(wrapper)).toEqual(['乙', '2']);
     expect(wrapper.getComponent(KitPagination).props()).toMatchObject({ page: 1, total: 1 });
     await wrapper.setProps({
@@ -110,11 +571,56 @@ describe('KitTable 自主管理查询', () => {
     });
     expect(displayed(wrapper)).toEqual([]);
     expect(wrapper.findComponent(KitPagination).exists()).toBe(false);
-    wide = false;
-    handlers.forEach((listener) => listener({ matches: wide }));
-    await flushPromises();
+    await setWide(false);
     expect(displayed(wrapper)).toEqual(['甲']);
     expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
+  });
+
+  it('多级分组按原始选项类型筛选，显式清空后不再使用默认值', async () => {
+    const idColumn = {
+      dataIndex: 'id',
+      filters: [{ text: '分组', value: 9, children: [{ text: '乙', value: 2 }] }],
+      defaultFilteredValue: ['2'],
+      onFilter: (value, record) => record.id === value,
+    };
+    const grouped = (column) => [
+      { title: '外层', children: [{ title: '内层', children: [column] }] },
+    ];
+    const wrapper = renderTable({
+      mode: 'client',
+      dataSource: [row(1, '甲'), row(2, '乙')],
+      columns: grouped(idColumn),
+    });
+    expect(displayed(wrapper)).toEqual(['2']);
+    expect(wrapper.getComponent(KitPagination).props('total')).toBe(1);
+
+    await wrapper.setProps({ columns: grouped({ ...idColumn, filteredValue: null }) });
+    expect(displayed(wrapper)).toEqual(['1', '2']);
+    expect(wrapper.getComponent(KitPagination).props('total')).toBe(2);
+  });
+
+  it('父组件只改页容量时回首页，同时指定页码时优先使用该页，均保留草稿', async () => {
+    const request = vi.fn(async () => pageResult('结果'));
+    const wrapper = renderTable(
+      { request, page: 2, pageSize: 2, initialQuery: { keyword: '已提交' } },
+      { search: searchInput },
+    );
+    await flushPromises();
+    const input = wrapper.get('input[aria-label="关键词"]');
+    await input.setValue('未提交');
+    await wrapper.setProps({ pageSize: 3 });
+    await flushPromises();
+    await wrapper.setProps({ page: 3, pageSize: 1 });
+    await flushPromises();
+
+    expect(request.mock.calls.map(([params]) => params)).toEqual([
+      { page: 2, pageSize: 2, keyword: '已提交' },
+      { page: 1, pageSize: 3, keyword: '已提交' },
+      { page: 3, pageSize: 1, keyword: '已提交' },
+    ]);
+    expect(wrapper.emitted('update:page')).toEqual([[1]]);
+    expect(wrapper.emitted('page-change')).toBeUndefined();
+    expect(input.element.value).toBe('未提交');
   });
 
   it('requestKey 切换清除旧数据，取消在途请求并使用新查询', async () => {
@@ -162,19 +668,19 @@ describe('KitTable 自主管理查询', () => {
     expect(wrapper.get('.page-number').text()).toBe('2');
     expect(wrapper.emitted('update:page')).toEqual([[2]]);
   });
-  it('旧的受控服务端表格展示父组件传入的当前页，并把翻页和重试通知父组件', async () => {
+
+  it('外部供数时失败仍保留已有行，无搜索栏时只展示原有分页操作', async () => {
     const wrapper = renderTable({
       page: 2,
       pageSize: 2,
       total: 6,
       dataSource: [row(3, '父组件的第 3 条')],
-      error: new Error('请重试'),
+      error: new Error('服务暂不可用'),
     });
     expect(displayed(wrapper)).toEqual(['父组件的第 3 条']);
     expect(wrapper.find('form').exists()).toBe(false);
-    expect(wrapper.findAll('button').some((button) => /^查\s*询$/.test(button.text()))).toBe(false);
-    await wrapper.get('[role="alert"] button').trigger('click');
-    expect(wrapper.emitted('retry')).toHaveLength(1);
+    expect(wrapper.text()).not.toMatch(/查\s*询|重\s*试|加载失败|服务暂不可用/);
+    expect(wrapper.emitted('request-error')).toBeUndefined();
     await wrapper.get('.ant-pagination-next button').trigger('click');
     expect(wrapper.emitted('page-change')).toEqual([[{ page: 3, pageSize: 2 }]]);
     await wrapper.setProps({ page: 3, dataSource: [row(5, '父组件的第 5 条')], error: null });
@@ -312,6 +818,18 @@ describe('KitTable 自主管理查询', () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it('页码校正回调已重新提交查询时，不再追加一次刷新', async () => {
+    const request = vi.fn(async () => pageResult('结果', 1));
+    const wrapper = renderTable({
+      page: 3,
+      request,
+      'onUpdate:page': () => wrapper.vm.onSearch(),
+    });
+    await flushPromises();
+    expect(request.mock.calls.map(([params]) => params.page)).toEqual([3, 1]);
+    expect(displayed(wrapper)).toEqual(['结果']);
+  });
+
   it('服务端总数缩小时回到最后有效页，同步父组件的页码并且每页只请求一次', async () => {
     const parentPage = ref(1);
     const request = vi
@@ -363,24 +881,33 @@ describe('KitTable 自主管理查询', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('失败后可用重试按钮按原条件重新加载，成功后清除错误', async () => {
+  it('失败后直接点击查询沿用原条件，成功但无结果时恢复自定义空文案', async () => {
     const request = vi
       .fn()
       .mockRejectedValueOnce(new Error('服务暂时不可用'))
-      .mockResolvedValueOnce(pageResult('已恢复', 1));
+      .mockResolvedValueOnce({ items: [], total: 0 });
     const wrapper = renderTable(
-      { request, initialQuery: { keyword: '已提交' } },
+      { request, initialQuery: { keyword: '已提交' }, emptyText: '没有符合条件的资源' },
       { search: searchInput },
     );
     await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain('服务暂时不可用');
-    await wrapper.get('input[aria-label="关键词"]').setValue('未提交');
-    await wrapper.get('[role="alert"] button').trigger('click');
+    expect(wrapper.get('.ant-empty-description').text()).toBe('加载失败');
+    await wrapper.get('button[type="submit"]').trigger('click');
     await flushPromises();
     expect(request).toHaveBeenCalledTimes(2);
     expect(request.mock.lastCall[0]).toEqual(request.mock.calls[0][0]);
-    expect(displayed(wrapper)).toEqual(['已恢复']);
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.get('.ant-empty-description').text()).toBe('没有符合条件的资源');
+    expect(wrapper.find('.ant-empty-footer').exists()).toBe(false);
+  });
+
+  it('外部供数的表格在失败时仍优先使用 emptyText 插槽', () => {
+    const wrapper = renderTable(
+      { error: new Error('服务暂不可用'), pagination: false },
+      { emptyText: () => '自定义状态' },
+    );
+    expect(wrapper.text()).toContain('自定义状态');
+    expect(wrapper.text()).not.toContain('加载失败');
+    expect(wrapper.find('button').exists()).toBe(false);
   });
 
   it('本地筛选作用于完整数组，自定义分页收到匹配总数，序号计入分页偏移', async () => {

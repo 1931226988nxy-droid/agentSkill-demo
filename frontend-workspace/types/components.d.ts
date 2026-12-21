@@ -69,7 +69,14 @@ interface ModalOptionsBase<C extends Component> {
   slots?: ContentSlots;
   modalProps?: Omit<
     ModalProps,
-    'open' | 'visible' | 'title' | 'modalRender' | 'onOk' | 'onCancel'
+    | 'open'
+    | 'onUpdate:open'
+    | 'visible'
+    | 'onUpdate:visible'
+    | 'title'
+    | 'modalRender'
+    | 'onOk'
+    | 'onCancel'
   > & {
     title?: ModalTitle;
     onOk?: ModalEventHandler;
@@ -125,53 +132,89 @@ type TableQueryMethods = {
   onSearch(): Promise<void>;
   getData(): Promise<void>;
 };
-type TableSearchScope = TableQueryMethods & { form: TableForm };
-type TableRequestParams<Query extends object> = Omit<Query, keyof PageChange> & PageChange;
+type TableSearchScope<Query> = TableQueryMethods & { form: Query };
+// 搜索表单只保存查询条件。发送请求时，表格再补上当前页码和页容量。
+type TableFilters<Query> = JsonObjectFields<Omit<Query, keyof PageChange>>;
+type TableRequestParams<Query> = JsonObjectFields<Omit<Query, keyof PageChange> & PageChange>;
+type TableInitialQuery<Filters> =
+  RequiredKeys<Filters> extends never ? { initialQuery?: Filters } : { initialQuery: Filters };
 type TablePaginationScope = PageChange & {
   total: number;
   changePage: { (value: PageChange): void; (page: number, pageSize?: number): void };
 };
+type TableQuerySlots<Query> = {
+  actions?: (scope: TableSearchScope<Query>) => VNodeChild;
+  search?: (scope: TableSearchScope<Query>) => VNodeChild;
+  pagination?: (scope: TablePaginationScope) => VNodeChild;
+};
 type AntTableInstance = InstanceType<typeof Table>;
 type AntTableSlots = AntTableInstance['$slots'];
-type TableCellScope = Parameters<NonNullable<AntTableSlots['bodyCell']>>[0] & { rowNumber: number };
+type AntCellScope = Parameters<NonNullable<AntTableSlots['bodyCell']>>[0];
+type TableCellScope<Row> = Omit<AntCellScope, 'record'> & { record: Row; rowNumber: number };
 export type KitTableProps<
   Row extends object = Record<string, any>,
   Query extends object & JsonObjectFields<Query> = TableForm,
-> = Omit<TableProps<Row>, 'pagination' | 'loading' | 'rowKey'> & {
-  rowKey?: string | ((record: Row) => TreeKey);
-  initialQuery?: Query;
-  request?: (params: TableRequestParams<Query>, context: AbortContext) => Promise<ListResult<Row>>;
-  requestKey?: string | number;
-  filterRow?: (record: Row, query: Query) => boolean;
-  onSearch?: (params: TableRequestParams<Query>) => void;
-  mode?: 'server' | 'client';
-  page?: number;
-  pageSize?: number;
-  defaultPageSize?: number;
-  total?: number;
-  pagination?: boolean;
-  paginationOptions?: KitPaginationProps;
-  loading?: boolean;
-  error?: unknown;
-  emptyText?: string;
-  'onUpdate:page'?: (page: number) => void;
-  'onUpdate:pageSize'?: (pageSize: number) => void;
-  onPageChange?: (value: PageChange) => void;
-  onRetry?: () => void;
+> = Omit<TableProps<Row>, 'pagination' | 'loading' | 'rowKey'> &
+  TableInitialQuery<TableFilters<Query>> & {
+    rowKey?: string | ((record: Row) => TreeKey);
+    request?: (
+      params: TableRequestParams<Query>,
+      context: AbortContext,
+    ) => Promise<ListResult<Row>>;
+    requestKey?: string | number;
+    onRequestError?: (cause: unknown) => void;
+    filterRow?: (record: Row, query: TableFilters<Query>) => boolean;
+    onSearch?: (params: TableRequestParams<Query>) => void;
+    mode?: 'server' | 'client';
+    page?: number;
+    pageSize?: number;
+    defaultPageSize?: number;
+    total?: number;
+    pagination?: boolean;
+    paginationOptions?: KitPaginationProps;
+    loading?: boolean;
+    /** 外部供数失败且无行时显示“加载失败”。自定义 emptyText 插槽优先。 */
+    error?: unknown;
+    emptyText?: string;
+    'onUpdate:page'?: (page: number) => void;
+    'onUpdate:pageSize'?: (pageSize: number) => void;
+    onPageChange?: (value: PageChange) => void;
+  };
+type TableSlots<Row = Record<string, any>, Query = TableForm> = ContentSlots &
+  Omit<AntTableSlots, 'bodyCell'> &
+  TableQuerySlots<TableFilters<Query>> & {
+    bodyCell?: (scope: TableCellScope<Row>) => VNodeChild;
+  };
+type TableExposed = TableQueryMethods & { tableRef: AntTableInstance | null | undefined };
+// 方法签名兼容接收具体业务行的函数，同时拒绝数字等非对象行。
+type TableRenderRowKey = { getKey(row: Record<string, any>): TreeKey }['getKey'];
+// h(KitTable, props) 拿不到业务泛型。只在这个入口允许已按业务类型声明的列和回调，
+// 同时保留初值的 JSON 约束，并要求外部数据和请求结果都使用对象行。
+type TableRenderProps = Omit<
+  KitTableProps<any>,
+  'dataSource' | 'rowKey' | 'request' | 'filterRow' | 'onSearch'
+> & {
+  dataSource?: object[];
+  rowKey?: string | TableRenderRowKey;
+  request?(
+    params: TableRequestParams<TableForm>,
+    context: AbortContext,
+  ): Promise<ListResult<object>>;
+  filterRow?(record: Record<string, any>, query: TableForm): boolean;
+  onSearch?(params: TableRequestParams<TableForm>): void;
 };
-export const KitTable: PublicComponent<
-  KitTableProps,
-  ContentSlots &
-    Omit<AntTableSlots, 'bodyCell'> & {
-      actions?: (scope: TableSearchScope) => VNodeChild;
-      search?: (scope: TableSearchScope) => VNodeChild;
-      pagination?: (scope: TablePaginationScope) => VNodeChild;
-      bodyCell?: (scope: TableCellScope) => VNodeChild;
-    },
-  TableQueryMethods & { tableRef: AntTableInstance | null | undefined }
->;
+// 保留 Vue 组件的默认调用和静态选项，显式指定业务泛型时严格检查字段和回调。
+interface TableComponent extends PublicComponent<TableRenderProps, TableSlots, TableExposed> {
+  new <
+    Row extends object,
+    Query extends object & JsonObjectFields<Query> = TableForm,
+  >(): InstanceType<
+    PublicComponent<KitTableProps<Row, Query>, TableSlots<Row, Query>, TableExposed>
+  >;
+}
+export const KitTable: TableComponent;
 export type KitTreeProps = Omit<TreeProps, 'treeData' | 'fieldNames' | 'selectedKeys'> & {
-  treeData?: Record<string, unknown>[];
+  treeData?: readonly object[];
   fieldNames?: TreeFieldNames;
   selectedKeys?: TreeKey[];
   searchable?: boolean;
@@ -192,7 +235,8 @@ export interface KitTreeTableLayoutProps {
 }
 export const KitTreeTableLayout: PublicComponent<KitTreeTableLayoutProps>;
 export type KitTreeSelectProps = Omit<TreeSelectProps, 'treeData' | 'fieldNames'> & {
-  treeData?: Record<string, unknown>[];
+  treeData?: readonly object[];
+  clearValue?: TreeKey | null;
   fieldNames?: TreeFieldNames;
   'onUpdate:value'?: (value: TreeSelectProps['value']) => void;
 };
@@ -209,11 +253,24 @@ type UploadChange = Omit<Parameters<NonNullable<UploadProps['onChange']>>[0], 'f
 };
 export type KitUploadProps = Omit<
   UploadProps,
-  'action' | 'customRequest' | 'beforeUpload' | 'onChange' | 'fileList' | 'onUpdate:fileList'
+  | 'action'
+  | 'customRequest'
+  | 'data'
+  | 'headers'
+  | 'method'
+  | 'withCredentials'
+  | 'transformFile'
+  | 'beforeUpload'
+  | 'onChange'
+  | 'remove'
+  | 'defaultFileList'
+  | 'fileList'
+  | 'onUpdate:fileList'
 > & {
   fileList?: KitUploadFile[];
   upload: UploadAdapter;
   maxSizeMb?: number;
+  recordKey?: string | number;
   beforeUpload?: (file: File, files: File[]) => boolean | void | Promise<boolean | void>;
   'onUpdate:fileList'?: (files: KitUploadFile[]) => void;
   onChange?: (change: UploadChange) => void;
@@ -223,6 +280,8 @@ export type KitUploadProps = Omit<
 export const KitUpload: PublicComponent<KitUploadProps>;
 type UploadAction = 'upload' | 'edit' | 'save' | 'cancel' | 'remove';
 export interface KitImageUploadProps {
+  /** 同时上传的最大文件数，默认 4。 */
+  concurrency?: number;
   fileList?: KitUploadFile[];
   upload: UploadAdapter;
   accept?: string;
@@ -235,8 +294,10 @@ export interface KitImageUploadProps {
   onSuccess?: KitUploadProps['onSuccess'];
   onError?: KitUploadProps['onError'];
 }
+// 仅按文件名筛选时，具名接口不需要声明字符串索引。
+type FileSearch = { keyword?: string };
 export interface KitTableUploadProps extends KitImageUploadProps {
-  initialQuery?: TableForm & { keyword?: string };
+  initialQuery?: FileSearch | (FileSearch & TableForm);
   pagination?: boolean;
   defaultPageSize?: number;
   actionLabels?: Partial<Record<UploadAction | 'removeSelected', string>>;
@@ -252,27 +313,20 @@ type UploadIconSlots = {
 export const KitImageUpload: PublicComponent<KitImageUploadProps, UploadIconSlots>;
 export const KitTableUpload: PublicComponent<
   KitTableUploadProps,
-  Omit<UploadIconSlots, 'remove-icon'> & {
-    'remove-icon'?: (
-      scope: { file: KitUploadFile; files?: never } | { file?: never; files: KitUploadFile[] },
-    ) => VNodeChild;
-    'file-icon'?: (props: { file: KitUploadFile }) => VNodeChild;
-    actions?: (scope: TableSearchScope) => VNodeChild;
-    search?: (
-      scope: TableSearchScope & { keyword: string; search(keyword: string): void },
-    ) => VNodeChild;
-    pagination?: (scope: TablePaginationScope) => VNodeChild;
-  },
+  Omit<UploadIconSlots, 'remove-icon'> &
+    TableQuerySlots<TableForm & { keyword: string }> & {
+      'remove-icon'?: (
+        scope: { file: KitUploadFile; files?: never } | { file?: never; files: KitUploadFile[] },
+      ) => VNodeChild;
+      'file-icon'?: (props: { file: KitUploadFile }) => VNodeChild;
+    },
   TableQueryMethods
 >;
 export interface DownloadFile extends Record<string, unknown> {
   id?: TreeKey;
   name?: string;
 }
-export type DownloadAdapter = (
-  file: DownloadFile,
-  context: AbortContext,
-) => Promise<Blob | { blob: Blob; filename?: string }>;
+export type DownloadAdapter = (file: DownloadFile, context: AbortContext) => Promise<Response>;
 export type KitDownloadProps = Omit<ButtonProps, 'onClick' | 'loading'> & {
   file: DownloadFile;
   request: DownloadAdapter;
@@ -281,11 +335,13 @@ export type KitDownloadProps = Omit<ButtonProps, 'onClick' | 'loading'> & {
   onError?: (error: unknown) => void;
 };
 export const KitDownload: PublicComponent<KitDownloadProps>;
-export type KitModalProps = Omit<ModalProps, 'modalRender' | 'title'> & {
+export type KitModalProps = Omit<
+  ModalProps,
+  'visible' | 'onUpdate:visible' | 'modalRender' | 'title'
+> & {
   title?: ModalTitle;
   draggable?: boolean;
   fullscreen?: boolean;
-  'onUpdate:open'?: (open: boolean) => void;
   'onUpdate:fullscreen'?: (fullscreen: boolean) => void;
 };
 export const KitModal: PublicComponent<KitModalProps>;
@@ -296,6 +352,8 @@ export type KitFormModalProps = Omit<
   title?: string;
   recordKey?: string | number;
   initialValues?: Record<string, any>;
+  /** 默认拦截未完成或失败的附件。存草稿时开启，单纯的附件进度变化不会中断保存。 */
+  allowIncompleteUploads?: boolean;
   rules?: FormProps['rules'];
   submit: (values: Record<string, any>, context: AbortContext) => Promise<unknown>;
   onSaved?: (result: unknown, values: Record<string, any>) => void;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { h, nextTick } from 'vue';
 import { Pagination } from 'ant-design-vue';
 import { KitPagination, KitTable, KitTree, KitTreeTableLayout } from 'frontend-kit/components';
@@ -12,6 +12,97 @@ const treeData = [
 ];
 
 describe('树搜索的展开状态', () => {
+  it('懒加载树默认折叠，搜索展开已知路径，不主动加载命中的未展开分支', async () => {
+    const loadData = vi.fn(async () => {});
+    const wrapper = mount(KitTree, {
+      props: {
+        loadData,
+        treeData: [
+          { key: 0, title: '总部', children: [{ key: 1, title: '部门甲', isLeaf: false }] },
+          { key: 2, title: '部门乙', isLeaf: false },
+        ],
+      },
+      attrs: { motion: false },
+    });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('部门甲');
+    expect(loadData).not.toHaveBeenCalled();
+    await wrapper.get('input').setValue('部门');
+    await flushPromises();
+    expect(wrapper.text()).toContain('部门甲');
+    expect(wrapper.text()).toContain('部门乙');
+    expect(loadData).not.toHaveBeenCalled();
+    await wrapper.get('input').setValue('');
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('部门甲');
+    await wrapper.findAll('.ant-tree-switcher_close').at(-1).trigger('click');
+    await flushPromises();
+    expect(loadData).toHaveBeenCalledTimes(1);
+    expect(loadData.mock.calls[0][0].key).toBe(2);
+  });
+
+  it('调用方仍可显式启用懒加载树的默认展开', async () => {
+    const loadData = vi.fn(async () => {});
+    mount(KitTree, {
+      props: { treeData: [{ key: 0, title: '总部', isLeaf: false }] },
+      attrs: { 'load-data': loadData, 'default-expand-all': true },
+    });
+    await flushPromises();
+    expect(loadData).toHaveBeenCalledTimes(1);
+  });
+
+  it('清空无匹配的搜索时，不重复加载正在请求或已经返回空结果的目录', async () => {
+    let finish;
+    const loadData = vi.fn(() => new Promise((resolve) => (finish = resolve)));
+    const root = { key: 0, title: '总部' };
+    const wrapper = mount(KitTree, { props: { treeData: [root], loadData } });
+    const search = wrapper.get('input');
+    await wrapper.get('.ant-tree-switcher_close').trigger('click');
+    expect(loadData).toHaveBeenCalledTimes(1);
+
+    await search.setValue('不存在');
+    expect(wrapper.text()).toContain('没有匹配的分类');
+    expect(wrapper.get('.ant-tree').isVisible()).toBe(false);
+    await search.setValue('');
+    await flushPromises();
+    expect(loadData).toHaveBeenCalledTimes(1);
+
+    await wrapper.setProps({ treeData: [{ ...root, children: [] }] });
+    finish();
+    await flushPromises();
+    await search.setValue('不存在');
+    await search.setValue('');
+    await flushPromises();
+    expect(wrapper.text()).toContain('总部');
+    expect(loadData).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])(
+    '懒加载期间保留尚未返回的勾选键，加载后可以取消（搜索 %s）',
+    async (search) => {
+      const loadData = vi.fn(async () => {});
+      const first = { key: 1, title: '已知', isLeaf: true };
+      const wrapper = mount(KitTree, {
+        props: { treeData: [first], loadData, checkable: true, checkedKeys: [0] },
+      });
+      if (search) await wrapper.get('input').setValue('已知');
+      await wrapper.get('.ant-tree-checkbox').trigger('click');
+      const [keys, info] = wrapper.emitted('check').at(-1);
+      expect(new Set(keys)).toEqual(new Set([0, 1]));
+      expect(wrapper.emitted('update:checkedKeys').at(-1)).toEqual([keys]);
+      expect(info.checkedNodes.map((node) => node.key)).toEqual([1]);
+      expect(loadData).not.toHaveBeenCalled();
+      await wrapper.setProps({
+        checkedKeys: keys,
+        treeData: [first, { key: 0, title: '新加载', isLeaf: true }],
+      });
+      if (search) await wrapper.get('input').setValue('');
+      expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(2);
+      await wrapper.findAll('.ant-tree-checkbox')[1].trigger('click');
+      expect(wrapper.emitted('check').at(-1)[0]).toEqual([1]);
+    },
+  );
+
   it('搜索无结果后关闭搜索，恢复完整树和先前的勾选', async () => {
     const wrapper = mount(KitTree, { props: { treeData, checkable: true } });
     await wrapper.get('.ant-tree-checkbox').trigger('click');
@@ -65,6 +156,9 @@ describe('树搜索的展开状态', () => {
     const next = wrapper.emitted('update:checkedKeys').at(-1)[0];
     expect(new Set(next.checked)).toEqual(new Set([1, 2]));
     expect(next.halfChecked).toEqual([3]);
+    const detail = wrapper.emitted('check').at(-1)[1];
+    expect(detail.checkedNodes.map((node) => node.key)).toEqual(next.checked);
+    expect(detail.checkedNodes.find((node) => node.key === 2).children[0].key).toBe(3);
     expect(wrapper.findAll('.ant-tree-checkbox-checked')).toHaveLength(0);
     await wrapper.setProps({ checkedKeys: next });
     await wrapper.get('input').setValue('');

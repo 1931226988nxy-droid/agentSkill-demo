@@ -1,9 +1,9 @@
 <template>
-  <section class="fs-workspace" :aria-label="title">
+  <section class="kit-workspace" :aria-label="title">
     <slot name="breadcrumb" />
     <header v-if="title || $slots.header || $slots.extra" class="kit-panel-header">
       <slot name="header">
-        <h1 v-if="title" class="fs-section-title">{{ title }}</h1>
+        <h1 v-if="title" class="kit-section-title">{{ title }}</h1>
       </slot>
       <slot name="extra" />
     </header>

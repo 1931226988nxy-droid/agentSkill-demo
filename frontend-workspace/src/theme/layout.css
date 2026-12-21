@@ -1,4 +1,4 @@
-.fs-workspace {
+.kit-workspace {
   background: var(--kit-color-surface);
   border: 1px solid var(--kit-color-border-soft);
   border-radius: var(--kit-radius-panel);
@@ -6,7 +6,7 @@
   min-width: 0;
   box-shadow: var(--kit-shadow-card);
 }
-.fs-section-title {
+.kit-section-title {
   display: flex;
   align-items: center;
   gap: var(--kit-space-2);
@@ -14,14 +14,14 @@
   font-size: var(--kit-font-section);
   margin: 0;
 }
-.fs-section-title::before {
+.kit-section-title::before {
   content: '';
   width: 3px;
   height: 16px;
   background: var(--kit-color-primary);
   border-radius: 2px;
 }
-.fs-toolbar {
+.kit-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -32,34 +32,34 @@
   background: transparent;
   border: 0;
 }
-.fs-query {
+.kit-query {
   display: flex;
   align-items: center;
   gap: var(--kit-space-2);
   flex-wrap: wrap;
   margin: 0;
 }
-.fs-query label {
+.kit-query label {
   font-size: var(--kit-font-small);
   color: var(--kit-color-text-muted);
 }
-.fs-query .ant-input-affix-wrapper {
+.kit-query .ant-input-affix-wrapper {
   width: 210px;
 }
-.fs-query .ant-select {
+.kit-query .ant-select {
   width: 118px;
 }
-.fs-editor .ant-modal {
+.kit-editor .ant-modal {
   max-width: calc(100vw - 32px);
 }
 @media (max-width: 760px) {
-  .fs-workspace {
+  .kit-workspace {
     padding: var(--kit-space-3);
   }
-  .fs-query {
+  .kit-query {
     width: 100%;
   }
-  .fs-query .ant-input-affix-wrapper {
+  .kit-query .ant-input-affix-wrapper {
     flex: 1;
     min-width: 120px;
     width: auto;

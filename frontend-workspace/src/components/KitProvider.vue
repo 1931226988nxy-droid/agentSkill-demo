@@ -1,6 +1,6 @@
 <template>
   <ConfigProvider :theme="resolved" :locale="locale" :component-size="size">
-    <div v-bind="$attrs" class="frontend-system"><slot /></div>
+    <div v-bind="$attrs" class="kit-provider"><slot /></div>
     <KitModalHost :scope="modalScope" />
   </ConfigProvider>
 </template>

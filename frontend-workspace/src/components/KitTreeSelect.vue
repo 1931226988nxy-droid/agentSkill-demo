@@ -28,6 +28,7 @@ import { normalizeTree } from '../utils/index.js';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({
   value: { default: undefined },
+  clearValue: { default: undefined },
   treeData: { type: Array, default: () => [] },
   fieldNames: {
     type: Object,
@@ -36,10 +37,11 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:value', 'change']);
 
-// value 按原样回传，保留单选、多选、labelInValue 及清空时各自的值结构。
+// 单选清空时可显式提交 null，保留主键 0、多选空数组和 labelInValue 结构。
 function change(value, label, extra) {
-  emit('update:value', value);
-  emit('change', value, label, extra);
+  const next = value === undefined ? props.clearValue : value;
+  emit('update:value', next);
+  emit('change', next, label, extra);
 }
 
 // 按 fieldNames 为下拉树生成选项，保留节点的父子关系。

@@ -40,10 +40,10 @@ describe('查询与反馈交互', () => {
     expect(wrapper.find('h1').text()).toBe('自定义标题');
     expect(wrapper.text()).toContain('正文');
   });
-  it('表格错误可重试，分页和原生排序事件传给调用方', async () => {
+  it('外部错误只改变表格空状态，分页和原生排序事件仍传给调用方', () => {
     const wrapper = render(KitTable, { props: { error: new Error('查询失败'), pageSize: 10 } });
-    await wrapper.find('.kit-table-error button').trigger('click');
-    expect(wrapper.emitted('retry')).toHaveLength(1);
+    expect(wrapper.get('.ant-empty-description').text()).toBe('加载失败');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     const table = wrapper.findComponent(Table);
     table.vm.$emit('change', {}, {}, { order: 'ascend' }, {});
     expect(wrapper.emitted('change')[0][2]).toEqual({ order: 'ascend' });

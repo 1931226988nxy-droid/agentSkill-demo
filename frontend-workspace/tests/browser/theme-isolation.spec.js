@@ -41,8 +41,8 @@ test('公共样式保留宿主页面样式，内嵌面板随内容撑开', async
       .embedded { --kit-color-surface: rgb(71, 72, 73); }
     </style>
     <main id="app">
-      <div class="frontend-system embedded">
-        <section class="fs-workspace"><div id="content" style="height: 20px"></div></section>
+      <div class="kit-provider embedded">
+        <section class="kit-workspace"><div id="content" style="height: 20px"></div></section>
       </div>
     </main>
   `);
@@ -56,8 +56,8 @@ test('公共样式保留宿主页面样式，内嵌面板随内容撑开', async
   await expect(page.locator('#app')).toHaveCSS('margin-top', '13px');
   await expect(page.locator('#app')).toHaveCSS('min-height', '37px');
 
-  const provider = page.locator('.frontend-system');
-  const panel = page.locator('.fs-workspace');
+  const provider = page.locator('.kit-provider');
+  const panel = page.locator('.kit-workspace');
   await expect(panel).toHaveCSS('background-color', 'rgb(71, 72, 73)');
   const initialHeight = (await panel.boundingBox()).height;
   expect(initialHeight).toBeGreaterThanOrEqual(20);

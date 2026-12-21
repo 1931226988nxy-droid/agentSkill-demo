@@ -1,7 +1,7 @@
 <template>
-  <div class="fs-toolbar">
+  <div class="kit-toolbar">
     <div class="kit-toolbar-actions"><slot name="actions" /></div>
-    <form class="fs-query" @submit.prevent="emit('search')">
+    <form class="kit-query" @submit.prevent="emit('search')">
       <slot />
       <Space>
         <Button html-type="submit" :loading="loading">

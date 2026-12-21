@@ -6,6 +6,22 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
 });
 
+test('斑马纹不能盖住奇偶行的选中背景', async ({ page }) => {
+  const rows = page.locator('.kit-table-upload tr[data-row-key]');
+  await rows.nth(0).getByRole('checkbox').check();
+  await rows.nth(1).getByRole('checkbox').check();
+  await page.mouse.move(0, 0);
+  const color = (index) =>
+    rows
+      .nth(index)
+      .locator('td')
+      .last()
+      .evaluate((cell) => getComputedStyle(cell).backgroundColor);
+  await expect.poll(async () => (await color(0)) === (await color(1))).toBe(true);
+  expect(await color(0)).not.toBe(await color(2));
+  expect(await color(1)).not.toBe(await color(3));
+});
+
 test('表格支持跨页删除，空文件在上传前被拦截', async ({ page }) => {
   const panel = page.getByRole('region', { name: '表格上传' });
   const firstRow = panel.getByRole('row').filter({ hasText: '项目归档清单.pdf' });

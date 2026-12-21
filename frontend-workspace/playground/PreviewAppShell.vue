@@ -1,21 +1,21 @@
 <template>
-  <a class="fs-skip" href="#main-content">跳到主要内容</a>
-  <header class="fs-header">
-    <div class="fs-brand">
+  <a class="preview-skip" href="#main-content">跳到主要内容</a>
+  <header class="preview-header">
+    <div class="preview-brand">
       <slot name="brand">
-        <span class="fs-brand-mark" aria-hidden="true">{{ brandMark }}</span>
-        <div class="fs-brand-subtitle">
+        <span class="preview-brand-mark" aria-hidden="true">{{ brandMark }}</span>
+        <div class="preview-brand-subtitle">
           <strong>{{ shortName }}</strong>
-          <div class="fs-brand-en">BUSINESS CENTER</div>
+          <div class="preview-brand-en">BUSINESS CENTER</div>
         </div>
-        <span class="fs-brand-divider" aria-hidden="true"></span>
-        <span class="fs-brand-title">{{ brand }}</span>
+        <span class="preview-brand-divider" aria-hidden="true"></span>
+        <span class="preview-brand-title">{{ brand }}</span>
       </slot>
     </div>
-    <div class="fs-header-tools">
+    <div class="preview-header-tools">
       <slot name="header-actions" />
       <slot name="user" :user-name="userName" :department="department">
-        <div class="fs-user">
+        <div class="preview-user">
           <Avatar :size="28">
             <template #icon><UserOutlined /></template>
           </Avatar>
@@ -24,9 +24,9 @@
       </slot>
     </div>
   </header>
-  <Layout class="fs-main-layout">
+  <Layout class="preview-main-layout">
     <LayoutSider
-      class="fs-sidebar"
+      class="preview-sidebar"
       :width="'var(--preview-sidebar-width)'"
       :collapsed="collapsed"
       :collapsed-width="'var(--preview-sidebar-collapsed-width)'"
@@ -34,7 +34,7 @@
       :trigger="null"
       collapsible
     >
-      <div class="fs-side-top">
+      <div class="preview-side-top">
         <span v-if="!collapsed">业务导航</span>
         <Button
           type="text"
@@ -51,15 +51,15 @@
         mode="inline"
         @click="({ key }) => emit('update:activeKey', key)"
       />
-      <div v-if="!collapsed" class="fs-side-bottom">
+      <div v-if="!collapsed" class="preview-side-bottom">
         <slot name="footer">{{ department }}</slot>
       </div>
     </LayoutSider>
-    <div class="fs-content">
+    <div class="preview-content">
       <Tabs
         :active-key="activeKey"
-        class="fs-page-tabs"
-        :class="{ 'fs-page-tabs--mobile-only': !showTabs }"
+        class="preview-page-tabs"
+        :class="{ 'preview-page-tabs--mobile-only': !showTabs }"
         :animated="false"
         aria-label="页面导航"
         @change="emit('update:activeKey', $event)"
@@ -71,7 +71,7 @@
           :disabled="item.disabled"
         />
       </Tabs>
-      <main id="main-content" class="fs-page-area" :aria-label="title" tabindex="-1">
+      <main id="main-content" class="preview-page-area" :aria-label="title" tabindex="-1">
         <slot />
       </main>
     </div>
