@@ -51,6 +51,7 @@
 - `validateFile`
 - `safeFileName`
 - `getDownloadName`
+- `parseDownloadResponse`
 - `downloadBlob`
 - `formatBytes`
 - `formatDate`

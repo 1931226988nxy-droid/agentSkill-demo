@@ -30,12 +30,18 @@
 | total             | 0                        | server 传服务端总数；client 使用筛选后的条数                          |
 | pagination        | true                     | false 关闭分页，client 也不切片                                       |
 | paginationOptions | {}                       | 分页器选项，例如页容量列表与快速跳页                                  |
-| loading / error   | false / null             | 加载与错误重试                                                        |
-| emptyText         | 暂无数据，请调整筛选条件 | 可用 emptyText 插槽覆盖                                               |
+| loading / error   | false / null             | 外部供数的加载状态和错误，失败且无行时显示“加载失败”                  |
+| emptyText         | 暂无数据，请调整筛选条件 | 成功但无结果时的文案。自定义 `#emptyText` 插槽可覆盖两种空状态        |
 
 传入 `request(params, { signal })` 时，表格挂载后自动请求一次，并管理加载、错误和分页。适配器收到平铺的已提交查询字段和数值 `page`、`pageSize`。这两个键由分页器填写。业务 API 将结果转换成当前页的 `items` 数组与匹配总条数 `total`。
 
-复用表格切换项目或接口时可传入 `requestKey`（字符串或数值）。键变化会清空旧行和总数，取消旧请求，按当前 `initialQuery` 从第一页加载。仅更新函数引用时沿用当前查询。查询字段使用普通 JSON，日期对象先转成接口约定的字符串。切换页码、页容量或筛选条件时清空旧行。失败后点击“重试”会重新请求目标页。
+使用内置 `request` 时，切换项目或接口可更新 `requestKey`（字符串或数值）。键变化会清空旧行和总数，取消旧请求，按当前 `initialQuery` 从第一页加载。仅更新函数引用时沿用当前查询。查询字段使用普通 JSON，日期对象先转成接口约定的字符串。切换页码、页容量或筛选条件时清空旧行。
+
+同一来源临时隐藏勾选列会保留非受控选择。切换 `requestKey` 时重新初始化原生表格的筛选、排序和展开状态。已有非受控勾选会清空，即使勾选列暂时隐藏，也会调用一次原有的 `rowSelection.onChange([], [])`。若应用传了 `selectedRowKeys`，切换项目时应同步清理自己的勾选键和批量操作数据。TypeScript 渲染函数可以使用 `h(KitTable<Row, Query>, props)` 校验行和查询参数。
+
+当前 `request` 失败时保留输入，通过 `@request-error` 传出原始异常。已取消或过期请求不会触发该事件。无行时默认显示“加载失败”。同条件、同页刷新失败时保留旧行，并标明当前显示上次查询结果。请求层已提示的错误原因不会重复展示。
+
+默认空状态和旧结果提示中的“重试”按原页、已提交条件重新请求，不提交输入框里的草稿。点击“查询”、按回车或调用 `table.value.onSearch()` 才会提交草稿并从首页查询。自定义 `#emptyText` 替换整个默认空状态。外部供数时由应用处理请求异常和重试。
 
 `#actions` 和 `#search` 都接收 `{ form, onSearch, getData }`。`#search` 只需渲染查询字段，由表格提供表单、查询按钮和回车提交。`onSearch()` 和 `getData()` 都返回 `Promise<void>`，可在父组件中等待本次操作结束。
 
@@ -83,11 +89,11 @@ async function request(params, { signal }) {
 </template>
 ```
 
-已有页面可以继续由 `useTableQuery` 或其他状态层持有请求，通过 `dataSource`、`total`、`loading`、`error` 提供数据。在这种用法下，监听 `page-change` 改变页码并取数，通过 `retry` 重试。每次翻页只需一个请求入口。
+外部供数时，由 `useTableQuery` 或其他状态层持有请求，通过 `dataSource`、`total`、`loading`、`error` 提供数据。监听 `page-change` 处理翻页，监听 `search(params)` 提交当前输入并从首页查询。切换项目或租户时，将来源 ID 纳入已提交条件，或由应用主动清空旧行和总数。
 
-使用外部数据源时，手动提交查询会发出 `search(params)`。外部服务端模式可监听 `@search`，用收到的条件和分页参数加载当前页。
+外部供数使用 `useTableQuery` 时，页面可以调用 `query.refresh()` 重试原页，沿用已提交条件。没有 `#search` 插槽时表格不渲染查询按钮。
 
-事件包括 `update:page`、`update:pageSize`、`page-change({ page, pageSize })`、`retry`、`change`（Ant 表格筛选、排序原始参数）。默认 small、bordered，可传 `scroll`、`rowSelection`、`customRow` 等原生属性，并可继续使用 `headerCell`、`summary` 等原生插槽。
+事件包括 `update:page`、`update:pageSize`、`page-change({ page, pageSize })`、`search(params)`、`change`（Ant 表格筛选、排序原始参数）。默认 small、bordered，可传 `scroll`、`rowSelection`、`customRow` 等原生属性，并可继续使用 `headerCell`、`summary` 等原生插槽。
 
 ```vue
 <KitTable
@@ -99,13 +105,18 @@ async function request(params, { signal }) {
   :loading="loading"
   :error="error"
   @page-change="changePage"
-  @retry="refresh"
+  @search="loadRecords"
 >
+  <template #search="{ form }"><a-input v-model:value="form.keyword" placeholder="资源名称" /></template>
   <template #bodyCell="{column,record}"><a-button v-if="column.key==='action'" @click="edit(record)">编辑</a-button></template>
 </KitTable>
 ```
 
 本地数组使用 `mode="client"`。例如 `:filter-row="(row, query) => row.name.includes(query.keyword || '')"` 会先筛选完整数组，再分页。关闭分页后仍能搜索，显示全部匹配项。列筛选和修改页容量会回到第一页。响应式列或分组隐藏时，其筛选条件暂停参与本地表格和分页的计算。
+
+本地表格切换 `requestKey` 会保留搜索表单和已提交条件。若新数据源需要使用新的 `initialQuery`，更新数据和初值后先 `await nextTick()`，再调用 `table.value.getData()`。
+
+本地数据异步加载时设置 `:loading="loading"`，加载期间可同时恢复筛选和页码。加载结束或响应式列显隐时，只修正越界页码。加载完成后，外部修改可见列的 `filteredValue` 会回到第一页，调换选项顺序不影响页码。列的 `onFilter` 应只判断是否匹配，分页计数和渲染会复用判断结果。
 
 ## KitPagination
 
@@ -120,6 +131,10 @@ treeData、v-model:selectedKeys、fieldNames（默认 {label:'title',value:'key'
 事件 select(keys,info)、search(keyword)，原生节点插槽和非冲突属性透传。checkedKeys/expandedKeys 等由原生 attrs 与事件管理。
 
 搜索保留已勾选的节点；勾选父节点时仍按完整分支关联子节点。`checkStrictly` 模式保持独立勾选。动态关闭 `searchable` 会清除关键词并恢复完整树。
+
+静态树默认展开。传入 `loadData` 后默认折叠，显式设置 `defaultExpandAll` 仍然有效。`loadData(node)` 收到的是转换后的节点，取到子节点后按 `node.key` 更新应用的 `treeData`。只修改 `node.dataRef` 不会更新原树。
+
+搜索只展开已加载的匹配分支，不批量请求未加载节点。清空无结果的搜索不会重复加载在途目录或已加载的空目录。懒加载树保留尚未加载的勾选键，`checkedNodes` 仅含已取得的节点。跨目录搜索由应用接口提供命中路径。
 
 ## KitTreeTableLayout
 
@@ -144,10 +159,15 @@ treeData、v-model:selectedKeys、fieldNames（默认 {label:'title',value:'key'
 treeData、v-model:value、fieldNames 与 Tree 一致。默认可搜索、清除和展开；change(value,label,extra) 原样回传。
 支持原生 multiple、treeCheckable、disabled、labelInValue 等属性；clear 值可能为 undefined，业务不要用真假判断排除 0。
 
+单选清空默认返回 `undefined`，JSON 序列化会省略字段。若更新接口需要显式清空，使用 `<KitTreeSelect v-model:value="model.categoryId" :clear-value="null" />`。`update:value` 和 `change` 同步返回该值，主键 0 和多选空数组不受影响。
+
 ## KitUpload
 
-v-model:fileList：Ant UploadFile[]。upload：必传异步适配器。accept 默认空，maxSizeMb=10，maxCount=5。
-beforeUpload 可额外做异步业务校验，返回 false 拒绝。
+用 `v-model:file-list` 绑定附件列表。默认不限文件类型，单个文件上限为 10 MB。通过 `accept` 和 `maxSizeMb` 调整限制。
+
+用 `beforeUpload(file, files)` 做业务校验，支持异步校验。返回 `false` 跳过该文件，抛出异常会触发 `error`。文件转换、业务参数、请求方法、请求头和凭据均由必填的 `upload` 适配器处理。
+
+同一个上传控件复用在多条记录上时，使用 `:record-key="recordId"`，同时切换对应的 `fileList`。换键会取消在途请求，旧记录的校验结果和迟到的目录文件都会被忽略。
 
 ```js
 async function upload(file, { signal, onProgress }) {
@@ -161,8 +181,11 @@ async function upload(file, { signal, onProgress }) {
 
 适配器有真实百分比时调用 onProgress(0..100)。返回文件元数据；新上传成功的文件包含 data/response，url 可选。回显已有附件时可直接提供 data，无需伪造 response；增删其他附件会保留已有元数据。
 事件 success({file,result})、error(error,file)、change(info)。失败保留错误反馈，移除或卸载取消请求，取消后不接受晚到响应。
-Upload 原生非冲突 attrs/具名插槽仍可用，例如 multiple、listType、onPreview；action/customRequest/fileList/beforeUpload 由本封装管理。
-移除上传列表项只改变列表，不隐式删除远端文件。maxCount 只限制该列表，并不限制业务数据库总数。
+可使用 Ant Upload 的 `multiple`、`listType`、`onPreview` 等非冲突属性和具名插槽。移除列表项不会删除远端文件。
+
+`maxCount` 默认为 5，已有附件占用名额。多选时只上传列表保留的文件，超限文件只触发 `error`，不会发起请求或通过 `change` 报告上传中。
+
+设置 `:max-count="1"` 时，保留最后选择且通过校验的文件。新文件通过校验后取消被替换的请求，旧校验晚到不会覆盖新选择。新文件校验失败时保留原选择。
 
 ## KitTableUpload / KitImageUpload
 
@@ -170,16 +193,20 @@ Upload 原生非冲突 attrs/具名插槽仍可用，例如 multiple、listType�
 
 两个组件在省略 `disabled` 时继承 Ant Form 的禁用状态，统一控制上传、改名和删除。显式传入 `disabled` 时使用该值。
 
+每个控件最多同时上传 `concurrency` 个文件，默认 4，取正整数。其余文件按选择顺序等待，删除等待项不会发送请求。动态调低上限不打断已开始的请求。队列中的文件也属于 `uploading` 状态。反复上报相同的整数进度不会重复更新列表。
+
 回显数据使用稳定且唯一的 `uid` 和完整的 `name`。表格读取 `size`（字节）；图片可传 `thumbUrl` 或 `url`，本地选择的文件可以直接显示缩略图。点击文件名触发 `preview(file)`，应用在回调里按 `file.data?.id` 或自己的元数据打开文件服务。上传结果通过 `success({file,result})` 回传，校验或上传错误通过 `error(error,file)` 回传。
 
-编辑时可以修改最后一个扩展名前的名称。以 `设计稿.v2.png` 为例，输入框可修改 `设计稿.v2`，右侧保留 `.png`。Enter 保存，Esc 取消。图片卡上的对勾和叉号执行相同操作。改名和删除通过 `update:fileList` 更新列表，应用可按需持久化这些修改。
+编辑时可以修改最后一个扩展名前的名称。以 `设计稿.v2.png` 为例，输入框可修改 `设计稿.v2`，右侧保留 `.png`。无后缀的 `会议纪要` 改为 `会议纪要.v2` 后，在当前列表中仍可继续改为 `会议纪要.v3` 或恢复原名。
+
+Enter 保存，Esc 取消。图片卡上的对勾和叉号执行相同操作。改名和删除通过 `update:fileList` 更新列表，应用可按需持久化这些修改。
 
 `KitTableUpload` 基于 `KitTable`，显示序号、文件名称、大小和操作，支持勾选后跨页批量删除。默认每页 5 条，可用 `defaultPageSize` 指定初始页容量。传入 `:initial-query="{ keyword: '合同' }"` 可配置初始文件名筛选。组件 ref 的 `onSearch()` 提交草稿，`getData()` 恢复当前初始条件并回到第一页。以下插槽可独立使用。
 
 | 插槽          | 默认效果             | 参数                                                                                                         |
 | ------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `#actions`    | 显示上传和批量删除   | 在内置按钮旁追加业务操作                                                                                     |
-| `#search`     | 隐藏搜索框           | `form.keyword` 是可编辑的文件名条件，`onSearch()` 提交。兼容 `keyword` 和立即搜索的 `search(text)`。         |
+| `#search`     | 隐藏搜索框           | 编辑 `form.keyword` 后用 `onSearch()` 提交，`getData()` 恢复初始条件。                                       |
 | `#pagination` | 使用 `KitPagination` | `page`、`pageSize`、`total` 和 `changePage({ page, pageSize })`；传 `:pagination="false"` 可显示全部匹配文件 |
 
 两种组件都支持 `actionLabels` 自定义上传、编辑、保存、取消、删除的名称，对应键为 `upload`、`edit`、`save`、`cancel`、`remove`。表格还接受 `removeSelected`。通过 `#upload-icon`、`#edit-icon`、`#save-icon`、`#cancel-icon`、`#remove-icon` 替换图标；表格文件类型图标可使用 `#file-icon="{ file }"`。
@@ -203,19 +230,15 @@ Upload 原生非冲突 attrs/具名插槽仍可用，例如 multiple、listType�
 ## KitDownload
 
 file（至少包含业务 id/name）、request(file,{signal})、label='下载文件'；Button 属性和默认插槽可扩展。
-适配器返回 Blob 或 {blob,filename}，不把 JSON 错误交给下载组件。
-事件 success(file)、error(error)。请求、默认文件名与成功事件均使用点击时选定的文件，即使等待期间组件已切换到其他文件。同一实例请求期间防重复点击，失败可重试；卸载取消，Blob URL 自动释放。
+下载适配器返回原始 `Response`。组件使用 [parseDownloadResponse](utils.md) 读取文件名，检查响应状态、空内容及约定的 JSON 错误。自定义业务错误码由应用判断。已经持有本地文件时可直接调用 `downloadBlob(blob, filename)`。
+事件 success(file)、error(error)。请求、默认文件名与成功事件均使用点击时选定的文件，即使等待期间组件已切换到其他文件。同一实例请求期间防重复点击，失败可重试。组件卸载后取消下载，Blob URL 自动释放。适配器自行超时抛出 `AbortError` 时仍会反馈失败。
 
 ```js
 async function download(file, { signal }) {
-  const response = await request(`/files/${encodeURIComponent(file.id)}/download`, {
+  return request(`/files/${encodeURIComponent(file.id)}/download`, {
     signal,
     responseType: 'response',
   });
-  return {
-    blob: await response.blob(),
-    filename: getDownloadName(response.headers.get('content-disposition'), file.name),
-  };
 }
 ```
 
@@ -229,11 +252,17 @@ v-model:open、title、initialValues（普通 JSON 数据）、rules（Ant Form 
 校验和保存期间表单暂停交互，自定义字段也可以读取 `loading`。成功后触发 `saved(result, values)`，其中 `values` 是本次提交的数据。若模型仍与提交时一致则关闭；期间若有异步回填的新值，则保留弹窗供继续保存。失败时保留内容并显示错误，取消有改动的表单需确认。
 submit 必须返回真实接口 Promise，不要写成只 emit 一个异步事件而无法等待。
 
-异步校验期间若有字段回填，本次保存会停止，保留更新后的草稿供再次校验和保存。
+字段校验失败时，弹窗会滚动到当前表单内第一个可见的错误项。默认情况下，已挂载的公共上传控件仍有附件在校验、排队、上传或上传失败时，点击保存会立即提示并阻止提交。处理完附件后提示自动消失，需再次点击保存。普通上传的数量限制见 [KitUpload](#kitupload)。
+
+已有附件可以省略 `status`。只有允许先存草稿的页面才需要设置 `allowIncompleteUploads`。应用在 `submit` 中提取接口需要的附件 ID 和元数据。关闭弹窗会取消剩余上传并清空队列。
+
+仅改变对象键顺序不会触发未保存提醒。开启 `allowIncompleteUploads` 后，上传中的文件只更新 `percent` 不会打断保存，提交值仍包含当时的进度。异步校验期间若业务字段、附件状态或数组顺序发生变化，会提示确认后再次保存。切换记录、关闭或卸载弹窗后忽略旧结果，当前保存适配器自身的超时仍会反馈失败。
 外部关闭会取消当前提交；重新打开建立新会话。旧请求即使忽略取消信号，也不会关闭新表单或回传旧的 saved/error。后端是否停止处理仍取决于适配器及服务端。
 事件 saved、cancel、error、update:open；非冲突 Modal attrs 可传递；open、onOk、onCancel、confirmLoading 等由本组件管理。
 
 ## KitModal / openModal / useModal
+
+只绑定 `v-model:open` 时，全屏按钮自动维护本次打开的状态，重新打开时复位。绑定 `v-model:fullscreen` 时由应用控制。标题内的输入框、按钮和链接可正常点击，拖拽只跟随开始拖动的指针。
 
 `KitModal` 是通用受控弹窗，支持 `v-model:open`、`v-model:fullscreen`、`title` 和 `draggable`（默认 true）。其余 Ant Modal 属性和事件可透传；`modalRender` 由拖拽功能占用。默认插槽为内容，`title`、`footer` 为具名插槽。`title` 接受文本、VNode 或渲染函数；提供 `#title` 时优先显示插槽。`wrap-class-name` 或 `wrapClassName` 会与组件自己的样式类合并。鼠标按住标题拖拽，位置限制在视口内；全屏按钮可切换全屏，切换时重置拖拽位移。事件 `ok`、`cancel`、`update:open`、`update:fullscreen`。
 
@@ -260,6 +289,8 @@ const { openModal } = useModal();
 
 `openModal` 返回 `{ close(), setFullscreen(boolean) }`。默认取消会关闭；确定只调用 `onOk`，业务可在保存成功后调用 `handle.close()`。内容组件的自定义事件不会自动关闭弹窗，回调可自行决定。`open`、`fullscreen` 和 `modalRender` 由封装管理，不通过 `modalProps` 覆盖。卸载 `KitProvider` 会清理弹窗。
 `setFullscreen` 与标题按钮都会复位拖拽；状态实际变化时 `onFullscreenChange` 只通知一次，重复设置同一状态不通知。
+
+开始关闭后旧句柄失效，重复关闭或切换全屏均无效。宿主卸载时，尚未完成关闭的弹窗会在内容销毁后各调用一次 `afterClose`。
 
 ```js
 import { openModal } from 'frontend-kit/components';

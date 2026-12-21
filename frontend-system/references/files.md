@@ -1,17 +1,21 @@
-# 文件与公共方法
+# 文件与请求
 
-基础上传用 KitUpload，附件表格用 KitTableUpload，图片卡片用 KitImageUpload，下载用 KitDownload。实际接口按共享包 `docs/ui.md` 实现。
+## 上传
 
-- 两种附件视图继承 Ant Form 的禁用状态，只读表单可统一禁用上传、改名和删除。
-- 两种附件视图使用 `v-model:file-list` 与上传适配器。新文件须大于 0 字节，改名保留原扩展名，点击文件名称触发 `preview(file)`，由应用对接自己的文件服务。
-- 附件表格默认按文件名筛选，支持 `initialQuery.keyword`。`#actions` 可追加按钮；`#search="{ form, onSearch }"` 支持编辑条件后提交，也支持旧的 `{ keyword, search }` 即时搜索写法。实例的 `onSearch()` 和 `getData()` 分别用于提交与恢复初始条件。默认使用 KitPagination，`#pagination` 可替换分页器，`:pagination="false"` 可关闭分页。
-- 上传前校验 accept 和 maxSizeMb，回调 upload(file,{signal,onProgress}) 归一化为文件元数据。
-- 只有上传适配器报告真实进度时显示相应百分比；fetch 不提供真实上传进度时不编造进度。
-- 删除/卸载中止上传，取消后忽略晚到的成功结果。上传列表移除和服务端删除是不同业务动作。
-- 下载适配器返回 Blob 或 {blob,filename}；先检查 HTTP 状态，不能把错误 JSON 当作文件。
-- 文件名可用 getDownloadName 解析和清理，对象 URL 在触发下载后释放。
-- 前端文件校验用于体验，服务端仍核验实际内容、大小、权限等。
+三个上传控件都用 `v-model:file-list`。适配器 `upload(file, { signal, onProgress })` 传递取消信号，成功后返回附件元数据。只上报真实进度。移除列表项不会删除服务端文件。
 
-普通请求可从 `frontend-kit/api` 使用 `createHttpClient`，配置 `baseURL`、`getHeaders`、`onUnauthorized` 和 `timeout`。JSON 顶层数值 `errorCode === -1` 会触发 `HttpError`，浏览器会显示 `errorInfo`。带鉴权或自定义请求头的请求默认拒绝自动跳转。401 回调可独立处理重新登录，原请求会抛出异常。已有项目也可沿用自己的请求库。
-树数据使用 listToTree/normalizeTree/filterTree；数字与时间用 formatBytes/formatDate。
-具体参数和边界阅读各公共包的 docs/API.md。
+- `KitUpload` 跨记录复用时，更新 `recordKey` 并同步更换列表。业务校验用 `beforeUpload`，文件转换、请求头和凭据由 `upload` 处理。`maxCount` 默认 5，超限文件只报错，不进入上传状态。设为 1 时，新文件通过校验后才替换原文件。
+- `KitTableUpload` 和 `KitImageUpload` 自行管理列表，不透传 `maxCount` 或 `beforeUpload`。两者拒绝空文件、保留改名前的扩展名、继承表单禁用状态。每个控件的 `concurrency` 默认是 4。应用监听 `@preview` 获取文件并打开预览。
+- 附件表格按文件名筛选，在 `#search="{ form }"` 中绑定 `form.keyword`。查询、重置和分页见[表格](tables.md)及包内 `docs/ui.md`。
+- 组件限制用 `accept`、`maxSizeMb`，独立校验用 `validateFile(file, { accept, maxSizeMB })`。服务端仍需校验内容、大小和权限。
+
+## 请求与下载
+
+沿用现有请求库，或从 `frontend-kit/api` 引入 `createHttpClient`。接口适配和登录流程由应用负责。
+
+- 非 2xx 响应抛出 `HttpError`。成功响应只有默认 `json` 模式会自动识别顶层数值 `errorCode === -1`。`response`、`blob`、`text` 不做这项检查。
+- `KitDownload` 的 `request` 返回原始 `Response`。使用 `createHttpClient` 时设置 `responseType: 'response'`。独立下载用 `await parseDownloadResponse(response)` 检查内容并取得 `{ blob, filename }`，再调用 `downloadBlob(blob, filename)`。自定义业务错误协议由应用判断。
+- 默认提示业务错误和普通 5xx。组件读取 `userMessage`，已标记 `notified` 时不重复提示。普通 5xx 的原始诊断只用于排查。用 `notifyError` 自定义提示，或设为 `false` 交给页面处理。
+- 仅对与 `baseURL` 同源的请求调用 `getHeaders`。401 还要求最终地址同源才通知 `onUnauthorized`。带鉴权等敏感请求头默认拒绝自动跳转，详见包内 `docs/utils.md`。
+
+`formatBytes` 只用于文件大小，日期用 `formatDate`。

@@ -1,16 +1,29 @@
 # 列表与分页
 
-- 页面可用 `KitTable` 的 `request(params, { signal })` 接入后端并自动进行首次查询。`params` 合并已提交的表单字段与分页器管理的 `page/pageSize`。业务 API 返回 `{ items, total }`。
-- 同一张表格按项目或标签切换远程数据源时，传入 `:request-key="projectId"` 等稳定标识。标识变化会取消旧请求并加载新来源。
-- server 模式展示后端返回的当前页，使用服务端总数。client 模式接收完整数组，在全量数据上排序和筛选，再按筛选后的总数分页。
-- 单独分页用 KitPagination 并监听 `change`。使用 KitTable 时监听 `page-change`，修改页容量会回到第一页。
-- 已提交的筛选值使用普通 JSON，日期控件的值先转为接口约定的字符串。远程查询切页或切换筛选条件时，旧行会清空；用户可以重试失败的目标页。
-- 外部使用 `useTableQuery` 管理请求时，向表格传入 `dataSource`、`total` 和 `:page/:page-size`，监听 `page-change`。每次分页由数据的持有方发起一次请求。
-- `#actions` 放业务按钮，`#search` 放绑定 `form` 的查询字段。两者都收到 `{ form, onSearch, getData }`。表格渲染查询按钮并处理表单提交。`onSearch()` 提交编辑值并回到第一页，翻页继续使用已提交快照。`table.value.getData()` 按当前 `initialQuery` 恢复表单，移除额外字段并从第一页查询。
-- `#pagination="{ page, pageSize, total, changePage }"` 定制分页。`#bodyCell` 中使用 `rowNumber` 显示跨页序号。需按查询条件过滤完整本地数组时，传 `mode="client"` 和 `filterRow(record, query)`。
-- 筛选/树选择后清理应用的失效选中项；删除后 refresh 会修正超范围页码。
-- 主键稳定，长文本省略或查看详情；错误提供重试，空数据与失败区分。
-- Tree 与 TreeSelect 均支持映射 label/value/children 字段；保留合法主键 0。
-- 宽表局部滚动，不能撑宽页面。实际 Ant columns/rowSelection/scroll 和 bodyCell 等插槽保留给业务扩展。
+## 选择 KitTable 的数据来源
 
-准确 API 阅读共享包 `docs/ui.md`，异步逻辑阅读共享包 `docs/hooks.md`。
+| 场景 | 接入与请求归属 |
+| --- | --- |
+| 表格管理远程查询 | 提供异步 `request(params, { signal })`，返回 `{ items, total }`。`params` 为平铺的查询字段和 `page`、`pageSize`。表格负责首次加载、提交查询和翻页，不要再通过页码监听或 `@page-change` 重复取数。 |
+| 应用管理远程查询 | 不传 `request`。传当前页 `dataSource`、`total`、`page`、`pageSize`、`loading`、`error`。应用负责首查、切换来源、取消旧请求和处理 `@page-change`。仅外部供数时用 `@search` 发起远程查询。 |
+| 本地完整数组 | 用 `mode="client"` 和 `dataSource`，按需传 `filterRow(record, query)`。全量筛选、排序后分页。异步加载时绑定 `loading`，避免过早修正页码。 |
+
+## 页面使用 useTableQuery 时
+
+- 用 `onMounted(query.refresh)` 首查，翻页绑定 `@page-change="query.changePage"`。删除后或重试当前页时调用 `query.refresh()`，沿用已提交条件，页码越界时自动回退。外部供数由页面提供重试入口，`@search` 会提交草稿并回首页。
+- 独立查询用 `KitQueryBar`，字段绑定 `query.filters`，监听 `@search="query.search"` 和 `@reset="query.reset"`。无需重置时设 `:show-reset="false"`。
+- 切换项目或租户时，把来源 ID 纳入已提交的筛选条件，或换源时清空旧行和总数。仅改 `requestKey` 不会清理应用持有的数据。
+- 表格 `@search` 传出平铺参数，`query.search()` 不接收参数。先去掉 `page`、`pageSize`，用新值替换 `query.filters` 中由表格管理的字段，保留树节点等外部条件，再调用 `query.search()`。
+
+## 查询与交互
+
+- `#actions` 放业务按钮，`#search` 只放查询字段。表格自带表单和查询按钮，勿嵌套 `KitQueryBar` 或 `Form`。两个插槽都接收 `{ form, onSearch, getData }`。筛选值用普通 JSON，日期先转字符串。
+- 表格实例的 `onSearch()` 提交草稿，`getData()` 按当前 `initialQuery` 重置，都从首页查询。翻页沿用已提交条件。实例无 `refresh()`。
+- 内置请求失败触发 `@request-error`。默认空状态和旧结果提示中的“重试”沿用原页及已提交条件，保留未提交的输入。
+- 切换 `requestKey` 清空非受控勾选，仅内置 `request` 会取消旧请求并从首页加载。应用同步清理受控 `selectedRowKeys` 和批量操作数据，筛选或切换树节点后也要清理失效选择。
+- 本地表格换源会保留已提交条件。需要应用新的 `initialQuery` 时，先更新数据和初值，`await nextTick()` 后调用 `table.value.getData()`。
+- `#bodyCell` 用 `rowNumber` 显示跨页序号。自定义分页用 `#pagination="{ page, pageSize, total, changePage }"`。
+- 独立 `KitPagination` 受控，绑定 `v-model:page`、`v-model:pageSize` 和 `total`，监听 `@change`。改页容量回首页。
+- `KitTree` 与 `KitTreeSelect` 用 `fieldNames` 映射 `label/value/children`，保留主键 `0`。`KitTree` 传 `loadData` 后默认折叠。按 `node.key` 把子节点写回应用的 `treeData`，只改 `node.dataRef` 不会更新原树。搜索只展开已加载的分支，全目录搜索由应用提供命中路径。
+
+详见 `docs/ui.md` 和 `docs/hooks.md`。

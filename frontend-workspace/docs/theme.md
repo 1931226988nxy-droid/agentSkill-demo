@@ -8,14 +8,23 @@
 :root {
   --kit-color-primary: #16856b;
   --kit-table-cell-y: 6px;
+  --kit-table-stripe-bg: #f6faf9;
 }
 ```
 
 `KitProvider` 在浏览器挂载前用 `createAntTheme()` 读取文档根元素上的变量。局部设置 CSS 变量可调整该容器内的组件样式。仅给某个区域设置 Ant 主题时，传入该区域的 `KitProvider.theme`；通过该 Provider 打开的弹窗也继承其 Ant 主题。
 
-## 从 0.2 迁移
+斑马纹仅影响未选中的普通行。自定义深色主题时一并覆盖 `--kit-table-stripe-bg`。变量清单末尾提供可选的颜色、图表和间距变量，供应用自行使用。
 
-- 公共变量加上 `kit-` 前缀，例如 `--color-primary` 改成 `--kit-color-primary`，`--modal-width` 改成 `--kit-modal-width`。同步修改业务样式中的变量定义和 `var()` 引用。
-- 顶栏渐变、品牌字号、侧栏宽度、页面内边距和满屏高度归各应用配置。示例见 [preview.css](../playground/preview.css)。
-- 原来导入 `KitAppShell` 的页面改用自己的布局组件。需要延续原有外观时，可从 [PreviewAppShell.vue](../playground/PreviewAppShell.vue) 和预览样式提取所需部分，再接入本项目路由和权限。
-- 若页面直接使用过旧示例的布局类（如 `.fs-home-top`、`.fs-quick-grid`），请将对应样式迁入业务页面。树表页面可改用 `KitTreeTableLayout`。
+## 页面布局
+
+公共组件使用以下样式类。应用在局部覆盖样式时，可通过这些类限定范围。
+
+- `KitProvider` 的内容容器使用 `.kit-provider`。
+- `KitPagePanel` 的面板和标题分别使用 `.kit-workspace` 和 `.kit-section-title`。
+- `KitQueryBar` 的工具栏和查询表单分别使用 `.kit-toolbar` 和 `.kit-query`。
+- `KitFormModal` 的弹窗外层使用 `.kit-editor`，可通过 `wrapClassName` 追加业务类名。
+
+独立树的宽度由应用容器控制。树表分栏通过 `KitTreeTableLayout` 的 `defaultTreeWidth` 设置初始树宽。
+
+顶栏、导航、页签和工作区高度由应用配置。可参考 [PreviewAppShell.vue](../playground/PreviewAppShell.vue) 和 [preview.css](../playground/preview.css)。`.preview-*` 类仅用于预览应用。
