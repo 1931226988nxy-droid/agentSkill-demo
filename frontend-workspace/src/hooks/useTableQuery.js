@@ -1,5 +1,6 @@
 import { getCurrentScope, onScopeDispose, reactive, ref, toRaw } from 'vue';
 import { cloneQuery } from '../utils/index.js';
+import { useFieldSnapshot } from './useFieldSnapshot.js';
 
 /**
  * 管理服务端分页列表。fetcher({ page, pageSize, filters, signal })
@@ -20,10 +21,12 @@ export function createTableQuery({
   initialFilters = {},
   pageSize = 20,
   onPageClamp,
+  onRequestError,
 } = {}) {
   if (typeof fetcher !== 'function') throw new Error('useTableQuery 需要 fetcher');
   const filters = reactive(cloneQuery(initialFilters));
   const applied = ref(cloneQuery(initialFilters));
+  const filterSnapshot = useFieldSnapshot(applied);
   const page = ref(1),
     size = ref(pageSize),
     total = ref(0),
@@ -32,22 +35,23 @@ export function createTableQuery({
     error = ref(null);
   let controller,
     previousQuery,
-    sequence = 0,
     disposed = false;
   // 用已提交的条件加载当前页，页码超过最新总页数时改查最后一页。
   async function refresh() {
     if (disposed) return;
-    // 即使 fetcher 忽略 AbortSignal，也只允许最后一次请求写入状态。
-    const id = ++sequence;
-    controller?.abort();
-    const currentController = (controller = new AbortController());
+    // abort 监听器可同步重查或销毁实例。先登记本次请求，回调若已取消它就不再发起。
+    const previous = controller;
+    controller = new AbortController();
+    const { signal } = controller;
+    previous?.abort();
+    if (signal.aborted) return;
     loading.value = true;
     error.value = null;
     try {
       const requestedPage = page.value;
       const requestedSize = size.value;
       const requestedFilters = cloneQuery(toRaw(applied.value));
-      const filterKey = JSON.stringify(requestedFilters);
+      const filterKey = filterSnapshot.value;
       if (previousQuery) {
         const filtersChanged = previousQuery.filterKey !== filterKey;
         // 翻页可继续使用同一组筛选的总数，旧行只能在原条件、原分页刷新时保留。
@@ -64,25 +68,35 @@ export function createTableQuery({
         page: requestedPage,
         pageSize: requestedSize,
         filters: requestedFilters,
-        signal: currentController.signal,
+        signal,
       });
-      if (id !== sequence || disposed || currentController.signal.aborted) return;
+      if (signal.aborted) return;
       if (!Array.isArray(result?.items) || !Number.isFinite(result.total) || result.total < 0)
         throw new Error('列表接口应返回 { items: Array, total: 非负数 }');
       const lastPage = Math.max(1, Math.ceil(result.total / requestedSize));
       total.value = result.total;
+      // 更新总数或通知页码校正时，应用可能已同步发起下一次查询。
+      if (signal.aborted) return;
       if (requestedPage > lastPage) {
         // 删除最后一页数据后回退到有效页，再读取该页内容。
         page.value = lastPage;
         onPageClamp?.(lastPage);
+        if (signal.aborted) return;
         return refresh();
       }
       items.value = result.items;
       return result;
     } catch (cause) {
-      if (id === sequence && !disposed && !currentController.signal.aborted) error.value = cause;
+      if (!signal.aborted) {
+        // 适配器可能以 null 等空值拒绝，仍应进入失败状态，事件保留原始参数。
+        error.value = cause || new Error('加载失败');
+        onRequestError?.(cause);
+      }
     } finally {
-      if (id === sequence && !disposed) loading.value = false;
+      if (!signal.aborted) {
+        controller = undefined;
+        loading.value = false;
+      }
     }
   }
   // 保存筛选草稿的快照，从第一页查询。
@@ -107,9 +121,10 @@ export function createTableQuery({
   }
   // 中止当前请求并使其迟到的结果失效，之后仍可发起查询。
   function cancelRequest() {
-    sequence += 1;
-    controller?.abort();
+    const previous = controller;
+    controller = undefined;
     loading.value = false;
+    previous?.abort();
   }
   // 停止当前请求，并禁止此查询实例继续加载数据。
   function dispose() {

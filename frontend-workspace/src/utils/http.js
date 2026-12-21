@@ -6,7 +6,41 @@ export class HttpError extends Error {
     this.name = 'HttpError';
     this.status = status;
     this.details = details;
+    this.notified = false;
+    this.userMessage = status >= 500 ? `服务暂时不可用（${status}），请稍后再试` : message;
+    if (details?.errorCode === -1) {
+      const info = details.errorInfo;
+      this.userMessage = typeof info === 'string' && info.trim() ? info : '操作失败，请稍后重试';
+    }
   }
+}
+
+function buildRequestUrl(baseURL, path, query) {
+  const url = /^https?:\/\//i.test(path)
+    ? path
+    : `${baseURL.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
+  if (!query) return url;
+
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    const values = Array.isArray(value) ? value : [value];
+    for (const item of values) {
+      if (item != null) params.append(key, String(item));
+    }
+  }
+  if (!params.size) return url;
+
+  // 追加参数时保留原有查询串，锚点始终放在最后。
+  const hashIndex = url.indexOf('#');
+  const target = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const fragment = hashIndex === -1 ? '' : url.slice(hashIndex);
+  const queryIndex = target.indexOf('?');
+  let separator = '?';
+  if (queryIndex !== -1) {
+    const endsWithSeparator = queryIndex === target.length - 1 || target.endsWith('&');
+    separator = endsWithSeparator ? '' : '&';
+  }
+  return `${target}${separator}${params}${fragment}`;
 }
 
 function isClientOrigin(url, baseURL) {
@@ -28,22 +62,22 @@ function withTimeout(signal, timeout) {
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
 
-// 自定义头可能携带业务密钥。仅常规内容协商和媒体类型可按 Fetch 的默认策略转发。
+// 允许内容协商、缓存控制和请求编号随跳转转发。其余头可能含业务凭据。
 const redirectSafeHeaders = new Set([
   'accept',
   'accept-language',
+  'cache-control',
   'content-language',
   'content-type',
+  'pragma',
+  'x-request-id',
 ]);
 
 function resolveRedirect(headers, redirect) {
-  for (const name of headers.keys()) {
-    if (redirectSafeHeaders.has(name)) continue;
-    if (redirect === 'manual') return 'manual';
-    if (redirect === undefined || redirect === 'error') return 'error';
-    throw new TypeError('携带鉴权或自定义请求头时仅支持 error 或 manual 重定向策略');
-  }
-  return redirect;
+  if ([...headers.keys()].every((name) => redirectSafeHeaders.has(name))) return redirect;
+  if (redirect === 'follow')
+    throw new TypeError('请求头可能含凭据，仅支持 error 或 manual 重定向策略');
+  return redirect ?? 'error';
 }
 
 async function readErrorDetails(response) {
@@ -55,11 +89,10 @@ async function readErrorDetails(response) {
   }
 }
 
-async function readHeaders(getHeaders, signal) {
-  const headers = getHeaders({ signal });
-  if (!signal || typeof headers?.then !== 'function') return headers;
+// 请求头和错误提示共用请求的取消信号。即使适配器不支持取消，也要接住迟到的拒绝。
+async function waitWithSignal(value, signal) {
+  if (!signal || typeof value?.then !== 'function') return value;
 
-  // 旧适配器可能忽略 signal；请求仍须在取消时立即结束等待。
   let onAbort;
   const aborted = new Promise((_, reject) => {
     onAbort = () => reject(signal.reason);
@@ -67,7 +100,7 @@ async function readHeaders(getHeaders, signal) {
     else signal.addEventListener('abort', onAbort, { once: true });
   });
   try {
-    return await Promise.race([headers, aborted]);
+    return await Promise.race([aborted, value]);
   } finally {
     signal.removeEventListener('abort', onAbort);
   }
@@ -76,7 +109,7 @@ async function readHeaders(getHeaders, signal) {
 /**
  * 创建请求函数。getHeaders 可异步提供公共请求头，单次 headers 可覆盖它。
  * query 数组会展开为重复参数；普通对象和数组 body 按 JSON 发送。
- * 非 2xx 响应或业务码 -1 抛出 HttpError。浏览器显示业务错误提示，同源 401 通知 onUnauthorized。
+ * 非 2xx 响应或业务码 -1 抛出 HttpError。浏览器提示业务错误和 5xx，同源 401 通知 onUnauthorized。
  * response 模式返回原始响应，其他模式遇到 204 返回 null。
  * @param {import('../../types/api.js').HttpClientOptions} [options]
  * @returns {import('../../types/api.js').HttpClient}
@@ -86,6 +119,7 @@ export function createHttpClient({
   fetch: fetcher = globalThis.fetch,
   getHeaders = () => ({}),
   onUnauthorized,
+  notifyError = true,
   timeout: defaultTimeout = 30_000,
 } = {}) {
   if (typeof fetcher !== 'function') throw new Error('未提供 fetch 实现');
@@ -106,30 +140,17 @@ export function createHttpClient({
   ) {
     if (!['json', 'text', 'blob', 'response'].includes(responseType))
       throw new Error('不支持的 responseType');
-    let url = /^https?:\/\//i.test(path)
-      ? path
-      : `${baseURL.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query || {})) {
-      if (value == null) continue;
-      for (const item of Array.isArray(value) ? value : [value])
-        if (item != null) params.append(key, String(item));
-    }
-    if (params.size) {
-      const hashIndex = url.indexOf('#');
-      const target = hashIndex === -1 ? url : url.slice(0, hashIndex);
-      const queryIndex = target.indexOf('?');
-      let separator = '?';
-      if (queryIndex !== -1)
-        separator = queryIndex === target.length - 1 || target.endsWith('&') ? '' : '&';
-      url = `${target}${separator}${params}${url.slice(target.length)}`;
-    }
+    const url = buildRequestUrl(baseURL, path, query);
     const requestSignal = withTimeout(signal, timeout);
     requestSignal?.throwIfAborted();
+
+    // 公共请求头可能携带登录凭据，只向当前客户端配置的源发送。
     const sameOrigin = isClientOrigin(url, baseURL);
-    const merged = new Headers(
-      sameOrigin ? await readHeaders(getHeaders, requestSignal) : undefined,
-    );
+    let commonHeaders;
+    if (sameOrigin) {
+      commonHeaders = await waitWithSignal(getHeaders({ signal: requestSignal }), requestSignal);
+    }
+    const merged = new Headers(commonHeaders);
     requestSignal?.throwIfAborted();
     const bodyTag = Object.prototype.toString.call(body);
     if (bodyTag === '[object FormData]') merged.delete('Content-Type');
@@ -147,11 +168,19 @@ export function createHttpClient({
       body: data,
       signal: requestSignal,
     });
-    const notifyUnauthorized =
+    const shouldNotifyUnauthorized =
       response.status === 401 &&
+      typeof onUnauthorized === 'function' &&
       sameOrigin &&
-      (!response.url || isClientOrigin(response.url, baseURL)) &&
-      onUnauthorized;
+      (!response.url || isClientOrigin(response.url, baseURL));
+    if (shouldNotifyUnauthorized) {
+      // 本轮先克隆响应，鉴权回调在下一微任务读取原件，不等待业务提示或登录结果。
+      void Promise.resolve()
+        .then(() => {
+          if (!requestSignal?.aborted) return onUnauthorized(response);
+        })
+        .catch((cause) => console.error('onUnauthorized 回调失败', cause));
+    }
     let details;
     let readError;
     if (response.ok) {
@@ -163,7 +192,7 @@ export function createHttpClient({
     } else {
       // 鉴权回调和错误解析都可以独立读取一次响应体。
       try {
-        details = await readErrorDetails(notifyUnauthorized ? response.clone() : response);
+        details = await readErrorDetails(shouldNotifyUnauthorized ? response.clone() : response);
       } catch (cause) {
         readError = cause;
       }
@@ -179,19 +208,38 @@ export function createHttpClient({
       details,
     );
     if (readError !== undefined) error.cause = readError;
-    if (isBusinessError && typeof document !== 'undefined') {
-      try {
-        const { message } = await import('ant-design-vue');
-        message.error(details.errorInfo);
-      } catch (cause) {
-        error.cause = cause;
-      }
+    // 业务提示优先。普通 5xx 不直接展示服务端返回的内部错误信息。
+    const shouldNotify = isBusinessError || response.status >= 500;
+    if (
+      !shouldNotify ||
+      !notifyError ||
+      typeof document === 'undefined' ||
+      requestSignal?.aborted
+    ) {
+      throw error;
     }
-    if (notifyUnauthorized) {
-      // 登录交互由应用管理；其结果不能推迟原请求的 401 或覆盖读取正文时的异常。
-      void Promise.resolve()
-        .then(() => notifyUnauthorized(response))
-        .catch((cause) => console.error('onUnauthorized 回调失败', cause));
+
+    try {
+      if (typeof notifyError === 'function') {
+        const notification = notifyError(error.userMessage, error);
+        // Ant 的 message.error 返回可调用的关闭句柄，等待它会让请求一直挂到提示关闭。
+        if (notification && typeof notification !== 'function') {
+          await waitWithSignal(notification, requestSignal);
+        }
+        error.notified = true;
+      } else {
+        // 直接解构动态导入，让打包器只保留消息组件。
+        const message = await waitWithSignal(
+          import('ant-design-vue').then(({ message }) => message),
+          requestSignal,
+        );
+        if (!requestSignal?.aborted) {
+          message.error(error.userMessage);
+          error.notified = true;
+        }
+      }
+    } catch (cause) {
+      error.cause ??= cause;
     }
     throw error;
   };

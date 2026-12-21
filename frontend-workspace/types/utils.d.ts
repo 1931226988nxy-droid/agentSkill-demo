@@ -40,6 +40,11 @@ export function validateFile(
 ): { valid: boolean; error: string };
 export function safeFileName(name?: unknown): string;
 export function getDownloadName(contentDisposition?: string | null, fallback?: string): string;
+/** 读取文件及建议文件名，拒绝空响应与约定的 JSON 业务错误。 */
+export function parseDownloadResponse(
+  response: Response,
+  fallbackName?: string,
+): Promise<{ blob: Blob; filename: string }>;
 export function downloadBlob(blob: Blob, filename?: string): void;
 export function formatBytes(value: unknown): string;
 export function formatDate(

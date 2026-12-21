@@ -79,6 +79,19 @@ describe('树和文件公共方法', () => {
     expect(formatDate('bad')).toBe('—');
     expect(formatDate(0)).not.toBe('—');
   });
+  it('可直接下载同源 iframe 创建的 Blob 和 File', () => {
+    const iframe = document.body.appendChild(document.createElement('iframe'));
+    const blob = new iframe.contentWindow.Blob(['ok']);
+    const file = new iframe.contentWindow.File(['ok'], 'from-frame.txt');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    downloadBlob(blob, '报告.txt');
+    expect(URL.createObjectURL.mock.lastCall[0]).toBe(blob);
+    expect(click.mock.instances[0].download).toBe('报告.txt');
+    downloadBlob(file, '附件.txt');
+    expect(URL.createObjectURL.mock.lastCall[0]).toBe(file);
+    expect(click.mock.instances[1].download).toBe('附件.txt');
+    iframe.remove();
+  });
   it('下载链接移除后延迟释放对象 URL', () => {
     vi.useFakeTimers();
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -174,6 +187,17 @@ describe('可注入请求客户端', () => {
     const options = fetch.mock.calls[1][1];
     expect(options.headers.get('Content-Type')).toBe('application/json');
     expect(options.redirect).toBe('follow');
+  });
+  it('缓存控制和请求编号允许正常跳转，混入凭据仍限制跳转', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const client = createHttpClient({ fetch });
+    const headers = { 'Cache-Control': 'no-cache', Pragma: 'no-cache', 'X-Request-ID': 'req-42' };
+    await client('/files', { headers });
+    expect(fetch.mock.lastCall[1].redirect).toBeUndefined();
+    await client('/files', { headers, redirect: 'follow' });
+    expect(fetch.mock.lastCall[1].redirect).toBe('follow');
+    await client('/files', { headers: { ...headers, 'X-Project-Token': 'demo' } });
+    expect(fetch.mock.lastCall[1].redirect).toBe('error');
   });
 
   it.each([
@@ -322,7 +346,32 @@ describe('可注入请求客户端', () => {
     await expect(onUnauthorized.mock.results[0].value).resolves.toEqual({ message: '登录已失效' });
     await expect(client('/plans')).resolves.toBe(null);
   });
-  it.each([200, 401])(
+  it('503 只提示一次服务不可用，保留原始错误供调用方处理', async () => {
+    const showError = vi.spyOn(message, 'error').mockImplementation(() => {});
+    const details = { message: '上游服务的内部诊断信息' };
+    const client = createHttpClient({ fetch: async () => Response.json(details, { status: 503 }) });
+    await expect(client('/plans')).rejects.toMatchObject({
+      status: 503,
+      details,
+      message: details.message,
+    });
+    expect(showError).toHaveBeenCalledExactlyOnceWith('服务暂时不可用（503），请稍后再试');
+  });
+  it('已取消的请求晚到 503 时不再提示', async () => {
+    const showError = vi.spyOn(message, 'error').mockImplementation(() => {});
+    const controller = new AbortController();
+    const client = createHttpClient({
+      fetch: async () => {
+        controller.abort();
+        return new Response(null, { status: 503 });
+      },
+    });
+    await expect(client('/plans', { signal: controller.signal })).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(showError).not.toHaveBeenCalled();
+  });
+  it.each([200, 401, 503])(
     'HTTP %i 收到业务错误码 -1 时显示一次服务端提示并拒绝请求',
     async (status) => {
       const showError = vi.spyOn(message, 'error').mockImplementation(() => {});

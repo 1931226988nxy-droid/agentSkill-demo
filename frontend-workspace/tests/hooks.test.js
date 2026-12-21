@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { effectScope } from 'vue';
+import { effectScope, watch } from 'vue';
 import { useAsyncTask, useTableQuery } from 'frontend-kit/hooks';
 const deferred = () => {
   let resolve, reject;
@@ -29,6 +29,43 @@ describe('列表查询共享状态', () => {
     expect(fetcher.mock.lastCall[0].filters).toEqual({ keyword: '乙' });
   });
 
+  it('筛选字段顺序变化不会清空原结果，数组顺序变化仍重新筛选', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({ items: ['甲'], total: 1 })
+      .mockRejectedValue(new Error('网络异常'));
+    const state = useTableQuery({
+      fetcher,
+      initialFilters: { dept: { id: 1, types: ['A', 'B'] } },
+    });
+    await state.refresh();
+    state.filters.dept = { types: ['A', 'B'], id: 1 };
+    await state.search();
+    expect(state.items.value).toEqual(['甲']);
+    state.filters.dept.types.reverse();
+    await state.search();
+    expect(state.items.value).toEqual([]);
+    expect(state.total.value).toBe(0);
+  });
+  it('旧请求迟到的失败不影响新请求，销毁后停止查询', async () => {
+    const first = deferred(),
+      second = deferred();
+    const fetcher = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const state = useTableQuery({ fetcher });
+    const a = state.refresh(),
+      b = state.refresh();
+    first.reject(new Error('已过期'));
+    await a;
+    expect(state.error.value).toBeNull();
+    expect(state.loading.value).toBe(true);
+    state.dispose();
+    second.resolve({ items: ['乙'], total: 1 });
+    await b;
+    await state.refresh();
+    expect(state.items.value).toEqual([]);
+    expect(state.loading.value).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it('忽略不支持 Abort 的旧请求响应', async () => {
     const first = deferred(),
       second = deferred();
@@ -43,6 +80,51 @@ describe('列表查询共享状态', () => {
     expect(state.items.value).toEqual([{ id: 2 }]);
     expect(fetcher.mock.calls[0][0].signal.aborted).toBe(true);
   });
+  it('取消回调同步重查时只启动一次新请求，晚到的结果不能覆盖后续查询', async () => {
+    const first = deferred();
+    const second = deferred();
+    let nested;
+    const fetcher = vi.fn(({ filters, signal }) => {
+      if (filters.keyword === '甲') {
+        signal.addEventListener('abort', () => {
+          nested = state.refresh();
+        });
+        return first.promise;
+      }
+      if (filters.keyword === '乙') return second.promise;
+      return Promise.resolve({ items: ['丙'], total: 1 });
+    });
+    const state = useTableQuery({ fetcher, initialFilters: { keyword: '甲' } });
+    const a = state.refresh();
+    state.filters.keyword = '乙';
+    const b = state.search();
+    state.filters.keyword = '丙';
+    await state.search();
+    second.resolve({ items: ['乙'], total: 2 });
+    first.reject(new Error('过期错误'));
+    await Promise.all([a, b, nested]);
+    expect(state.items.value).toEqual(['丙']);
+    expect(state.total.value).toBe(1);
+    expect(state.loading.value).toBe(false);
+    expect(state.error.value).toBeNull();
+    expect(fetcher.mock.calls.map(([query]) => query.filters.keyword)).toEqual(['甲', '乙', '丙']);
+    expect(fetcher.mock.calls[1][0].signal.aborted).toBe(true);
+  });
+  it('取消回调销毁查询时停止本次刷新', async () => {
+    const first = deferred();
+    const fetcher = vi.fn(({ signal }) => {
+      signal.addEventListener('abort', () => state.dispose());
+      return first.promise;
+    });
+    const state = useTableQuery({ fetcher });
+    const a = state.refresh();
+    const b = state.refresh();
+    first.resolve({ items: ['过期'], total: 1 });
+    await Promise.all([a, b]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(state.items.value).toEqual([]);
+    expect(state.loading.value).toBe(false);
+  });
   it('草稿未提交不改变生效条件，查询重置页码，页容量改变回第一页', async () => {
     const fetcher = vi.fn().mockResolvedValue({ items: [], total: 300 });
     const state = useTableQuery({ fetcher, initialFilters: { name: '' } });
@@ -56,6 +138,31 @@ describe('列表查询共享状态', () => {
     expect(state.page.value).toBe(1);
     expect(state.pageSize.value).toBe(50);
   });
+  it('总数变化触发同步查询后，旧行不能再写入新条件', async () => {
+    const next = deferred();
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({ items: ['旧行'], total: 1 })
+      .mockReturnValueOnce(next.promise);
+    const state = useTableQuery({ fetcher, initialFilters: { group: '甲' } });
+    let newSearch;
+    const stop = watch(
+      state.total,
+      (total) => {
+        if (total !== 1) return;
+        state.filters.group = '乙';
+        newSearch = state.search();
+      },
+      { flush: 'sync' },
+    );
+    await state.refresh();
+    stop();
+    expect(state.items.value).toEqual([]);
+    next.resolve({ items: ['新行'], total: 1 });
+    await newSearch;
+    expect(state.items.value).toEqual(['新行']);
+  });
+
   it('删除后页码超出范围时重新请求有效页', async () => {
     const fetcher = vi
       .fn()
@@ -94,6 +201,12 @@ describe('列表查询共享状态', () => {
     const state = useTableQuery({ fetcher: async () => ({ data: [] }) });
     await state.refresh();
     expect(state.error.value.message).toContain('items');
+  });
+  it('适配器没有提供异常详情也进入失败状态', async () => {
+    const state = useTableQuery({ fetcher: () => Promise.reject(null) });
+    await state.refresh();
+    expect(state.error.value).toBeInstanceOf(Error);
+    expect(state.loading.value).toBe(false);
   });
 });
 describe('异步任务', () => {
