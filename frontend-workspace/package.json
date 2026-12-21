@@ -3,6 +3,12 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
+  "files": [
+    "src",
+    "types",
+    "assets",
+    "vite.live.js"
+  ],
   "types": "./types/index.d.ts",
   "exports": {
     ".": {

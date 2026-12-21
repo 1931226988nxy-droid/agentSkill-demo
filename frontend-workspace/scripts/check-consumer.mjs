@@ -20,13 +20,25 @@ const fixture = join(workspace, 'tests', 'consumer-app');
 const directory = mkdtempSync(join(tmpdir(), 'frontend-kit-consumer-'));
 const application = join(directory, 'app');
 
-function run(script, args) {
+function run(script, args, cwd = application) {
   const result = spawnSync(process.execPath, [script, ...args], {
-    cwd: application,
+    cwd,
     stdio: 'inherit',
   });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${script} ${args.join(' ')} 执行失败`);
+}
+
+function verifyApplication() {
+  run('node_modules/typescript/bin/tsc', ['--project', 'tsconfig.json']);
+  run('node_modules/vite/bin/vite.js', ['build']);
+  const assets = join(application, 'dist', 'assets');
+  const css = readdirSync(assets)
+    .filter((name) => name.endsWith('.css'))
+    .map((name) => readFileSync(join(assets, name), 'utf8'))
+    .join('\n');
+  assert.match(css, /--kit-color-primary\s*:/, '组件入口须引入公共主题变量');
+  assert.match(css, /\.kit-panel-header\s*[{,]/, '组件入口须引入面板样式');
 }
 
 try {
@@ -54,19 +66,20 @@ try {
   const flags = ['--install-links=false', '--prefer-offline', '--no-audit', '--no-fund'];
   run(process.env.npm_execpath, ['install', '--package-lock-only', ...flags]);
   run(process.env.npm_execpath, ['ci', ...flags]);
-  assert.equal(
-    realpathSync(join(application, 'node_modules', 'frontend-kit')),
-    realpathSync(workspace),
+  const installed = join(application, 'node_modules', 'frontend-kit');
+  assert.equal(realpathSync(installed), realpathSync(workspace));
+  verifyApplication();
+
+  // 再用实际打包产物替换链接，确保缺少的文件不会被源码目录掩盖。
+  run(
+    process.env.npm_execpath,
+    ['pack', '--ignore-scripts', '--silent', '--pack-destination', directory],
+    workspace,
   );
-  run('node_modules/typescript/bin/tsc', ['--project', 'tsconfig.json']);
-  run('node_modules/vite/bin/vite.js', ['build']);
-  const assets = join(application, 'dist', 'assets');
-  const css = readdirSync(assets)
-    .filter((name) => name.endsWith('.css'))
-    .map((name) => readFileSync(join(assets, name), 'utf8'))
-    .join('\n');
-  assert.match(css, /--kit-color-primary\s*:/, '组件入口须引入公共主题变量');
-  assert.match(css, /\.kit-panel-header\s*[{,]/, '组件入口须引入面板样式');
+  const tarball = join(directory, `frontend-kit-${lock.version}.tgz`);
+  run(process.env.npm_execpath, ['install', '--no-save', '--ignore-scripts', tarball, ...flags]);
+  assert.notEqual(realpathSync(installed), realpathSync(workspace));
+  verifyApplication();
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
