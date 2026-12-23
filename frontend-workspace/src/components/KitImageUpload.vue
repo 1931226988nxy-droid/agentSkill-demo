@@ -3,7 +3,7 @@
     <div class="kit-image-upload__toolbar">
       <Upload
         :id="fieldId"
-        :accept="accept"
+        :accept="fileAccept"
         :multiple="multiple"
         :disabled="disabled"
         :before-upload="addFile"
@@ -127,13 +127,11 @@ import {
 } from './internal/uploadCollection.js';
 
 // 卡片按 uid 回显受控图片列表，点击文件名触发 preview(file)，由宿主决定打开方式。
-const props = defineProps({
-  ...collectionProps,
-  accept: { type: String, default: 'image/*' },
-});
+const props = defineProps(collectionProps);
 const emit = defineEmits(collectionEmits);
 
 const {
+  fileAccept,
   disabled,
   fieldId,
   files,
@@ -150,7 +148,7 @@ const {
   cancelRename,
   errorMessage,
   preview,
-} = useUploadCollection(props, emit);
+} = useUploadCollection(props, emit, 'image/*');
 
 const ImageThumbnail = defineComponent({
   props: { file: { type: Object, required: true } },
@@ -166,8 +164,7 @@ const ImageThumbnail = defineComponent({
       ([remote, blob], _, onCleanup) => {
         failed.value = false;
         source.value = remote;
-        if (remote || !blob || typeof window === 'undefined' || !globalThis.URL?.createObjectURL)
-          return;
+        if (!blob || typeof window === 'undefined' || !globalThis.URL?.createObjectURL) return;
         try {
           const localUrl = URL.createObjectURL(blob);
           source.value = localUrl;
@@ -206,7 +203,7 @@ const labels = computed(() => ({
 }));
 // 将 MIME 类型和扩展名转为易读的图片格式名称，并合并重复项。
 const acceptedTypes = computed(() => {
-  const formats = (props.accept || '').split(',').map((value) => {
+  const formats = fileAccept.value.split(',').map((value) => {
     const format = value.trim().toLowerCase();
     if (format === 'image/*') return '图片';
     if (format === 'image/jpeg') return 'JPG';

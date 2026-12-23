@@ -134,6 +134,7 @@ it('同批并发的文件独立更新进度，逆序完成仍保留文件顺序�
   first.onProgress(32);
   second.onProgress(117);
   second.onProgress(NaN);
+  await nextTick();
   expect(collection.files.value.map((f) => f.percent)).toEqual([32, 100]);
   collection.startRename(collection.files.value[0]);
   collection.draftName.value = '终稿';
@@ -209,6 +210,7 @@ it('默认并发四个，失败和完成都按选择顺序释放位置，重复�
   requests[0].onProgress(10);
   requests[0].onProgress(10.2);
   requests[0].onProgress(10.4);
+  await nextTick();
   expect(wrapper.emitted('update:fileList')).toHaveLength(count + 1);
   requests[2].reject(new Error('上传失败'));
   await flushPromises();
@@ -256,6 +258,39 @@ it('排队期间替换适配器，已选文件沿用选择时的上传函数', a
   await flushPromises();
   expect(requests[1].file.name).toBe('b.pdf');
   expect(nextUpload).not.toHaveBeenCalled();
+});
+
+it('完成回调后紧跟的进度不能覆盖已完成的百分比', async () => {
+  const { collection, requests } = mountCollection();
+  collection.addFile(pdf('a.pdf', 'a'));
+  requests[0].resolve({ id: 42 });
+  await Promise.resolve();
+  requests[0].onProgress(80);
+  await flushPromises();
+  expect(collection.files.value[0]).toMatchObject({ status: 'done', percent: 100 });
+});
+
+it('成功监听器抛错时保留已完成的附件，队列继续上传', async () => {
+  const failure = new Error('刷新附件统计失败');
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { collection, requests, wrapper } = mountCollection({
+    concurrency: 1,
+    onSuccess: vi.fn().mockImplementationOnce(() => {
+      throw failure;
+    }),
+  });
+  collection.addFile(pdf('a.pdf', 'a'));
+  collection.addFile(pdf('b.pdf', 'b'));
+  requests[0].resolve({ id: 42 });
+  await flushPromises();
+  expect(collection.files.value[0]).toMatchObject({ status: 'done', data: { id: 42 } });
+  expect(wrapper.emitted('error')).toBeUndefined();
+  expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+  expect(requests[1].file.uid).toBe('b');
+  requests[1].resolve({ id: 43 });
+  await flushPromises();
+  expect(wrapper.emitted('success')).toHaveLength(2);
 });
 
 it('适配器失败只标记对应文件，错误和原始文件回传给调用方', async () => {

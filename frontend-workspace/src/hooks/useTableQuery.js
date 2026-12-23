@@ -11,25 +11,84 @@ import { useFieldSnapshot } from './useFieldSnapshot.js';
  * @param {import('../../types/hooks.js').TableQueryOptions<T, F>} options
  * @returns {import('../../types/hooks.js').TableQuery<T, F>}
  */
-export function useTableQuery(options) {
-  return createTableQuery(options).query;
+export function useTableQuery({ fetcher, initialFilters = {}, pageSize } = {}) {
+  if (typeof fetcher !== 'function') throw new Error('useTableQuery 需要 fetcher');
+  const state = createTableState(initialFilters, pageSize);
+  const request = createTableRequest(state, { fetcher });
+  if (getCurrentScope()) onScopeDispose(request.dispose);
+
+  function search() {
+    state.submitFilters();
+    return request.refresh();
+  }
+  function reset() {
+    state.resetFilters(initialFilters);
+    return search();
+  }
+  function changePage(target) {
+    const next = state.resolvePage(target);
+    if (!next) throw new Error('页码和页容量必须为正整数');
+    state.setPagination(next, target.pageSize);
+    return request.refresh();
+  }
+  const { filters, applied, page } = state;
+  return {
+    filters,
+    applied,
+    page,
+    pageSize: state.pageSize,
+    ...request,
+    search,
+    reset,
+    changePage,
+  };
 }
 
-// 创建分页查询状态和操作方法，另提供 cancelRequest 供表格切换数据源时中止请求。
-export function createTableQuery({
-  fetcher,
-  initialFilters = {},
-  pageSize = 20,
-  onPageClamp,
-  onRequestError,
-} = {}) {
-  if (typeof fetcher !== 'function') throw new Error('useTableQuery 需要 fetcher');
+// 表格和独立查询共用草稿、已提交条件与分页。由调用方决定何时发请求或通知父级。
+export function createTableState(initialFilters, initialSize = 20, initialPage = 1) {
   const filters = reactive(cloneQuery(initialFilters));
   const applied = ref(cloneQuery(initialFilters));
+  const page = ref(initialPage);
+  const pageSize = ref(initialSize);
+
+  function submitFilters() {
+    applied.value = cloneQuery(toRaw(filters));
+    page.value = 1;
+  }
+  function resetFilters(values) {
+    // 保留输入框持有的草稿引用，清除初值以外的字段。
+    for (const key of Object.keys(filters)) delete filters[key];
+    Object.assign(filters, cloneQuery(values));
+  }
+  function resolvePage({ page: next, pageSize: size }) {
+    if (!Number.isInteger(next) || next < 1 || !Number.isInteger(size) || size < 1) return;
+    return size === pageSize.value ? next : 1;
+  }
+  function setPagination(next, size) {
+    if (next === page.value && size === pageSize.value) return false;
+    page.value = next;
+    pageSize.value = size;
+    return true;
+  }
+  return {
+    filters,
+    applied,
+    page,
+    pageSize,
+    submitFilters,
+    resetFilters,
+    resolvePage,
+    setPagination,
+  };
+}
+
+// 只有远程数据源需要请求、取消和同条件刷新时的旧行保护。
+export function createTableRequest(
+  { applied, page, pageSize },
+  { fetcher, onPageClamp, onRequestError },
+) {
   const filterSnapshot = useFieldSnapshot(applied);
-  const page = ref(1),
-    size = ref(pageSize),
-    total = ref(0),
+  const total = ref(0),
     items = ref([]),
     loading = ref(false),
     error = ref(null);
@@ -49,7 +108,7 @@ export function createTableQuery({
     error.value = null;
     try {
       const requestedPage = page.value;
-      const requestedSize = size.value;
+      const requestedSize = pageSize.value;
       const requestedFilters = cloneQuery(toRaw(applied.value));
       const filterKey = filterSnapshot.value;
       if (previousQuery) {
@@ -63,6 +122,8 @@ export function createTableQuery({
         )
           items.value = [];
       }
+      // 更新加载状态或清空旧行时，同步监听器可能已经取消或替换了本次查询。
+      if (signal.aborted) return;
       previousQuery = { page: requestedPage, size: requestedSize, filterKey };
       const result = await fetcher({
         page: requestedPage,
@@ -99,53 +160,12 @@ export function createTableQuery({
       }
     }
   }
-  // 保存筛选草稿的快照，从第一页查询。
-  function search() {
-    applied.value = cloneQuery(toRaw(filters));
-    page.value = 1;
-    return refresh();
-  }
-  // 删除后来添加的筛选字段，恢复初始条件后重新查询。
-  function reset() {
-    Object.keys(filters).forEach((key) => delete filters[key]);
-    Object.assign(filters, cloneQuery(initialFilters));
-    return search();
-  }
-  // 用已提交的条件翻页。每页条数变化时回到第一页。
-  function changePage({ page: next, pageSize: nextSize }) {
-    if (!Number.isInteger(next) || next < 1 || !Number.isInteger(nextSize) || nextSize < 1)
-      throw new Error('页码和页容量必须为正整数');
-    page.value = size.value === nextSize ? next : 1;
-    size.value = nextSize;
-    return refresh();
-  }
-  // 中止当前请求并使其迟到的结果失效，之后仍可发起查询。
-  function cancelRequest() {
+  function dispose() {
+    disposed = true;
     const previous = controller;
     controller = undefined;
     loading.value = false;
     previous?.abort();
   }
-  // 停止当前请求，并禁止此查询实例继续加载数据。
-  function dispose() {
-    disposed = true;
-    cancelRequest();
-  }
-  if (getCurrentScope()) onScopeDispose(dispose);
-  const query = {
-    filters,
-    applied,
-    page,
-    pageSize: size,
-    items,
-    total,
-    loading,
-    error,
-    refresh,
-    search,
-    reset,
-    changePage,
-    dispose,
-  };
-  return { query, cancelRequest };
+  return { items, total, loading, error, refresh, dispose };
 }

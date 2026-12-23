@@ -11,43 +11,48 @@ import { getCurrentScope, onScopeDispose, ref } from 'vue';
 export function useAsyncTask(task) {
   const loading = ref(false),
     error = ref(null);
-  let active, controller;
+  const scope = getCurrentScope();
+  let active;
   // 启动任务。执行期间重复调用时返回已有的 Promise。
   function run(...args) {
-    if (active) return active;
-    const current = (controller = new AbortController());
-    loading.value = true;
-    error.value = null;
-    active = Promise.resolve()
+    if (active) return active.promise;
+    if (scope && !scope.active) return Promise.reject(new DOMException('操作已取消', 'AbortError'));
+    const controller = new AbortController();
+    const { signal } = controller;
+    const promise = Promise.resolve()
       .then(() => {
-        if (current.signal.aborted) throw new DOMException('操作已取消', 'AbortError');
-        return task({ signal: current.signal }, ...args);
+        if (signal.aborted) throw new DOMException('操作已取消', 'AbortError');
+        return task({ signal }, ...args);
       })
       // 任务可能忽略取消信号，返回结果前再检查一次，以免把已取消的任务报告为成功。
       .then((result) => {
-        if (current.signal.aborted) throw new DOMException('操作已取消', 'AbortError');
+        if (signal.aborted) throw new DOMException('操作已取消', 'AbortError');
         return result;
       })
       .catch((cause) => {
-        if (!current.signal.aborted) error.value = cause;
+        if (!signal.aborted) error.value = cause;
         throw cause;
       })
       .finally(() => {
         // 已取消任务可能晚于新任务结束，不能清空新任务的状态。
-        if (controller === current) {
+        if (active?.controller === controller) {
           active = undefined;
           loading.value = false;
         }
       });
-    return active;
+    // 同步监听器可以立即重试或取消。先登记任务，始终向发起者返回本次 Promise。
+    active = { controller, promise };
+    loading.value = true;
+    error.value = null;
+    return promise;
   }
   // 向当前任务发出取消信号，并允许立即开始下一次调用。
   function cancel() {
-    controller?.abort();
-    controller = undefined;
+    const previous = active;
     active = undefined;
     loading.value = false;
+    previous?.controller.abort();
   }
-  if (getCurrentScope()) onScopeDispose(cancel);
+  if (scope) onScopeDispose(cancel);
   return { run, loading, error, cancel };
 }

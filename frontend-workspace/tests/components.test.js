@@ -201,6 +201,31 @@ describe('树组件统一字段与受控值', () => {
       },
     ],
     fields = { label: 'label', value: 'id', children: 'nodes' };
+  it.each([
+    ['Tree', KitTree, Tree],
+    ['TreeSelect', KitTreeSelect, TreeSelect],
+  ])('%s 的默认映射与部分覆盖在子节点上保持一致', async (_, component, ant) => {
+    const treeData = [{ key: 0, title: '总部', children: [{ key: 1, title: '分部' }] }];
+    const wrapper = render(component, { props: { treeData } });
+    const nodes = () => wrapper.getComponent(ant).props('treeData');
+    expect(nodes()[0]).toMatchObject({
+      key: 0,
+      value: 0,
+      title: '总部',
+      children: [{ key: 1, value: 1, title: '分部' }],
+    });
+    await wrapper.setProps({
+      fieldNames: { value: 'id' },
+      treeData: [{ id: 0, title: '总部', children: [{ id: 2, title: '新分部' }] }],
+    });
+    expect(nodes()[0]).toMatchObject({
+      key: 0,
+      value: 0,
+      title: '总部',
+      children: [{ key: 2, value: 2, title: '新分部' }],
+    });
+  });
+
   it('Tree 搜索保留祖先，选择主键 0 正常回传', async () => {
     const wrapper = render(KitTree, {
       props: { treeData: data, fieldNames: fields, selectedKeys: [0] },
@@ -223,6 +248,23 @@ describe('树组件统一字段与受控值', () => {
   });
 });
 describe('树表分栏', () => {
+  it('卸载空闲分栏不影响其他实例拖动，卸载拖动中的分栏会清理样式', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    const active = render(KitTreeTableLayout);
+    const idle = render(KitTreeTableLayout);
+    const separator = active.get('[role="separator"]');
+    const resizing = () => document.body.classList.contains('kit-tree-table-resizing');
+    separator.element.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientX: 0 }));
+    expect(resizing()).toBe(true);
+    idle.unmount();
+    expect(resizing()).toBe(true);
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 70 }));
+    await nextTick();
+    expect(separator.attributes('aria-valuenow')).toBe('310');
+    active.unmount();
+    expect(resizing()).toBe(false);
+  });
+
   it('组合插槽并允许键盘调整宽度，遵守最大宽度', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
     try {

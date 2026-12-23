@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { h, ref } from 'vue';
+import { Table } from 'ant-design-vue';
 import { KitPagination, KitTable } from 'frontend-kit/components';
 import { prepareLocalColumns } from '../src/components/internal/tableColumns.js';
 
@@ -57,6 +58,154 @@ function mockWideScreen(initial) {
 }
 
 describe('KitTable 自主管理查询', () => {
+  it('移除搜索栏不会清空操作栏的筛选、未提交草稿或当前页', async () => {
+    const showSearch = ref(true);
+    const table = ref();
+    const search = vi.fn();
+    const props = {
+      ref: table,
+      columns,
+      mode: 'client',
+      pageSize: 1,
+      dataSource: [row(1, '甲'), row(2, '乙'), row(3, '丙')],
+      initialQuery: { skipFirst: false, keyword: '' },
+      filterRow: (record, form) => !form.skipFirst || record.id !== 1,
+      onSearch: search,
+    };
+    const wrapper = mount({
+      render: () =>
+        h(KitTable, props, {
+          actions: ({ form, onSearch }) =>
+            h(
+              'button',
+              {
+                class: 'filter',
+                onClick() {
+                  form.skipFirst = true;
+                  onSearch();
+                },
+              },
+              '跳过第一行',
+            ),
+          ...(showSearch.value && { search: searchInput }),
+        }),
+    });
+    await wrapper.get('.filter').trigger('click');
+    await wrapper.get('.ant-pagination-next button').trigger('click');
+    await wrapper.get('input[aria-label="关键词"]').setValue('草稿');
+    showSearch.value = false;
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['丙']);
+    expect(wrapper.getComponent(KitPagination).props('page')).toBe(2);
+    expect(search).toHaveBeenCalledOnce();
+    showSearch.value = true;
+    await flushPromises();
+    expect(wrapper.get('input[aria-label="关键词"]').element.value).toBe('草稿');
+    await table.value.getData();
+    expect(displayed(wrapper)).toEqual(['甲']);
+  });
+
+  it('从本地切换到远程再切回，按当前初值重查，原请求不能回写', async () => {
+    const pending = deferred();
+    const request = vi.fn(() => pending.promise);
+    const wrapper = renderTable({
+      page: 1,
+      mode: 'client',
+      dataSource: [row(1, '本地')],
+      initialQuery: { keyword: '甲' },
+    });
+    await wrapper.setProps({ page: 3, request, initialQuery: { keyword: '乙' } });
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0]).toMatchObject({ keyword: '乙', page: 1 });
+    await wrapper.setProps({ page: 2, request: undefined });
+    expect(wrapper.emitted('request-error')).toBeUndefined();
+    expect(request.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(displayed(wrapper)).toEqual(['本地']);
+    const next = vi.fn(async () => pageResult('最新'));
+    await wrapper.setProps({ request: next, initialQuery: { keyword: '丙' } });
+    pending.resolve(pageResult('过期'));
+    await flushPromises();
+    expect(next).toHaveBeenCalledOnce();
+    expect(next.mock.calls[0][0].keyword).toBe('丙');
+    expect(displayed(wrapper)).toEqual(['最新']);
+  });
+
+  it('自定义分页兼容两种翻页参数，保留分页选项回调且不重复通知', async () => {
+    const onChange = vi.fn(),
+      updatePage = vi.fn(),
+      updateSize = vi.fn();
+    let changePage;
+    const wrapper = renderTable(
+      {
+        total: 100,
+        page: 2,
+        pageSize: 10,
+        paginationOptions: {
+          page: 7,
+          pageSize: 1,
+          total: 5,
+          onChange,
+          'onUpdate:page': updatePage,
+          'onUpdate:pageSize': updateSize,
+        },
+      },
+      {
+        pagination: (scope) => {
+          changePage = scope.changePage;
+          return h(
+            'span',
+            { class: 'page-info' },
+            [scope.page, scope.pageSize, scope.total].join('/'),
+          );
+        },
+      },
+    );
+    expect(wrapper.get('.page-info').text()).toBe('2/10/100');
+    changePage(3);
+    changePage(3);
+    changePage(0);
+    changePage({ page: 4, pageSize: 20 });
+    await flushPromises();
+    expect(wrapper.get('.page-info').text()).toBe('1/20/100');
+    expect(updatePage.mock.calls).toEqual([[3], [1]]);
+    expect(updateSize.mock.calls).toEqual([[20]]);
+    expect(onChange.mock.calls).toEqual([[{ page: 3, pageSize: 10 }], [{ page: 1, pageSize: 20 }]]);
+    expect(wrapper.emitted('page-change')).toEqual(onChange.mock.calls);
+  });
+
+  it.each([
+    ['勾选列', Table.SELECTION_COLUMN, { rowSelection: {} }, 'ant-table-selection-column'],
+    [
+      '展开列',
+      Table.EXPAND_COLUMN,
+      { expandedRowRender: () => '详情' },
+      'ant-table-row-expand-icon-cell',
+    ],
+  ])('三种供数模式均保留原生%s的位置', async (_, special, options, className) => {
+    const columns = [
+      { title: '名称', dataIndex: 'name' },
+      special,
+      { title: '编号', dataIndex: 'id' },
+    ];
+    const dataSource = [row(1, '甲')];
+    for (const props of [
+      { mode: 'client', dataSource },
+      { dataSource, total: 1 },
+      { request: async () => ({ items: dataSource, total: 1 }) },
+    ]) {
+      for (const source of [columns, ref(columns).value]) {
+        const wrapper = mount({
+          render: () => h(KitTable, { ...props, columns: source, ...options }),
+        });
+        await flushPromises();
+        const headers = wrapper.findAll('thead th');
+        expect(headers.map((header) => header.text())).toEqual(['名称', '', '编号']);
+        expect(headers[1].classes()).toContain(className);
+        wrapper.unmount();
+      }
+    }
+  });
+
   it('无查询栏、无分页时，首查失败也能从空状态重试', async () => {
     const request = vi
       .fn()
@@ -648,6 +797,36 @@ describe('KitTable 自主管理查询', () => {
     fresh.resolve(pageResult('新数据'));
     await flushPromises();
     expect(displayed(wrapper)).toEqual(['新数据']);
+  });
+
+  it('本地表格校正外部页码，忽略非法翻页并限制末页', async () => {
+    let changePage;
+    const wrapper = renderTable(
+      {
+        mode: 'client',
+        page: 2.7,
+        pageSize: 1,
+        dataSource: [row(1, '甲'), row(2, '乙'), row(3, '丙')],
+      },
+      {
+        pagination: (scope) => {
+          changePage = scope.changePage;
+          return h('span', String(scope.page));
+        },
+      },
+    );
+    expect(displayed(wrapper)).toEqual(['乙']);
+    await wrapper.setProps({ page: Infinity });
+    expect(displayed(wrapper)).toEqual(['甲']);
+    await wrapper.setProps({ page: -5 });
+    expect(wrapper.emitted('update:page')).toEqual([[2], [1], [1]]);
+    for (const page of [0, -1, 1.5, NaN, Infinity]) changePage(page);
+    changePage({ page: 2, pageSize: 0 });
+    changePage(99);
+    changePage(100);
+    await flushPromises();
+    expect(displayed(wrapper)).toEqual(['丙']);
+    expect(wrapper.emitted('update:page')).toEqual([[2], [1], [1], [3]]);
   });
 
   it('外部跳转到越界页时末页记录、序号和分页器同步', async () => {

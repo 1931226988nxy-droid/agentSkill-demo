@@ -8,7 +8,7 @@
 | normalizeTree(nodes,{label,value,children})             | 统一字段为 title/key/value/children，键须为字符串或有限数值，缺失或无效会抛出 TypeError |
 | filterTree(nodes,keyword,{labelKey,childrenKey})        | 保留祖先，父命中保留分支                                                                |
 | getTreeKeys(nodes) / findTreeNode(nodes,value,valueKey) | 遍历规范树和查询节点                                                                    |
-| validateFile(file,{accept,maxSizeMB})                   | 返回 {valid,error}；支持后缀/MIME/通配，默认 10MB                                       |
+| validateFile(file,{accept,maxSizeMB})                   | 返回 {valid,error}，支持后缀/MIME/通配，默认 10MB。accept 为 null 时不限类型            |
 | safeFileName(name)                                      | 清除路径和文件名非法字符                                                                |
 | getDownloadName(contentDisposition,fallback)            | 优先 UTF-8 filename\*，再 filename，最后 fallback                                       |
 | parseDownloadResponse(response,fallbackName?)           | 返回 Promise<{blob, filename}>，检查响应状态、文件内容和约定的 JSON 业务错误            |

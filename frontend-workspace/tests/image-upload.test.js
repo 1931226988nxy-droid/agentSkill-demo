@@ -25,6 +25,25 @@ function render(props = {}, slots = {}) {
 }
 
 describe('图片上传', () => {
+  it('已有远程图时忽略本地文件变更，移除远程地址后使用最新本地文件', async () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:local');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    create.mockClear();
+    revoke.mockClear();
+    const first = new File(['a'], 'a.png');
+    const latest = new File(['b'], 'b.png');
+    const file = { uid: 'a', name: '照片.png', url: '/remote.png' };
+    render({ fileList: [{ ...file, originFileObj: first }] });
+    await wrapper.setProps({ fileList: [{ ...file, originFileObj: latest }] });
+    expect(wrapper.get('img').attributes('src')).toBe('/remote.png');
+    expect(create).not.toHaveBeenCalled();
+    await wrapper.setProps({ fileList: [{ ...file, url: '', originFileObj: latest }] });
+    expect(create).toHaveBeenCalledExactlyOnceWith(latest);
+    expect(wrapper.get('img').attributes('src')).toBe('blob:local');
+    await wrapper.setProps({ fileList: [file] });
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:local');
+  });
+
   it('回显优先读取缩略图，缺失或损坏时显示占位，同一项更换图片后恢复', async () => {
     const first = { uid: 'a', name: '照片.png', thumbUrl: '/thumb.jpg', url: '/full.jpg' };
     const second = { uid: 'b', name: '详情.png', url: '/detail.jpg' };

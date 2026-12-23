@@ -65,6 +65,9 @@ describe('树和文件公共方法', () => {
     );
     expect(validateFile({ name: 'a', size: 1024 * 1024 + 1 }, { maxSizeMB: 1 }).valid).toBe(false);
     expect(validateFile({ name: 'a', size: 0 }, { maxSizeMB: 0 }).valid).toBe(true);
+    expect(
+      validateFile({ name: 'a.txt', size: 1, type: 'text/plain' }, { accept: null }).valid,
+    ).toBe(true);
   });
   it('解析中文下载名并清除目录和非法字符', () => {
     expect(getDownloadName("attachment; filename*=UTF-8''%E6%96%87%E4%BB%B6.pdf")).toBe('文件.pdf');

@@ -1,3 +1,12 @@
+import { toRaw } from 'vue';
+import { Table } from 'ant-design-vue';
+
+// Ant 按引用识别特殊列。仅还原这两个常量，普通列保留响应性。
+export function restoreSpecialColumn(column) {
+  const raw = toRaw(column);
+  return raw === Table.SELECTION_COLUMN || raw === Table.EXPAND_COLUMN ? raw : column;
+}
+
 export function hasResponsiveColumn(columns) {
   return columns.some(
     (column) => column.responsive || (column.children && hasResponsiveColumn(column.children)),
@@ -38,6 +47,15 @@ export function prepareLocalColumns(columns, screens, columnFilters, pagedRows) 
     for (const [index, column] of group.entries()) {
       if (column.responsive && !column.responsive.some((size) => screens[size])) continue;
 
+      const hasCustomDropdown = Boolean(
+        column.filterDropdown || column.customFilterDropdown || column.slots?.filterDropdown,
+      );
+      const hasFilter = column.onFilter || column.filters || hasCustomDropdown;
+      if (!column.children && !hasFilter) {
+        visible.push(restoreSpecialColumn(column));
+        continue;
+      }
+
       // 用原始位置生成后备键，隐藏相邻列不会改变筛选条件的归属。
       const position = parentPosition ? `${parentPosition}-${index}` : String(index);
       const prepared = { ...column };
@@ -46,10 +64,7 @@ export function prepareLocalColumns(columns, screens, columnFilters, pagedRows) 
         if (!prepared.children.length) continue;
       }
 
-      const hasCustomDropdown = Boolean(
-        column.filterDropdown || column.customFilterDropdown || column.slots?.filterDropdown,
-      );
-      if (column.onFilter || column.filters || hasCustomDropdown) {
+      if (hasFilter) {
         prepared.key = columnKey(column, position);
         prepared.filteredValue = resolveFilteredValue(column, prepared.key, columnFilters);
         if (pagedRows) registerFilter(prepared, hasCustomDropdown);

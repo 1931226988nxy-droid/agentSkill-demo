@@ -19,7 +19,7 @@ import {
 } from 'frontend-kit/components';
 import { useTableQuery, useAsyncTask } from 'frontend-kit/hooks';
 import { createHttpClient } from 'frontend-kit/api';
-import { debounce, formatBytes, parseDownloadResponse } from 'frontend-kit/utils';
+import { debounce, formatBytes, parseDownloadResponse, validateFile } from 'frontend-kit/utils';
 import { isEmail } from 'frontend-kit/validators';
 import { createAntTheme } from 'frontend-kit/theme';
 import { documentImageUrl } from 'frontend-kit/assets';
@@ -95,8 +95,15 @@ openModal({ component: KitTable, on: { pageChange: (page: string) => page } });
 const table: KitTableProps = {
   mode: 'server',
   total: 10,
+  paginationOptions: { showQuickJumper: true, onChange: ({ page }) => page.toFixed() },
   onPageChange: ({ page }) => page.toFixed(),
 };
+// @ts-expect-error 表格的分页状态由顶层属性管理。
+table.paginationOptions = { page: 2 };
+// @ts-expect-error 页容量在表格顶层传入。
+table.paginationOptions = { pageSize: 10 };
+// @ts-expect-error 嵌套选项不能覆盖数据总数。
+table.paginationOptions = { total: 100 };
 type Person = { id: number; name: string };
 interface PersonQuery {
   keyword: string;
@@ -191,7 +198,9 @@ const fieldNames = { value: 'id', label: 'name' };
 h(KitTree, { treeData: departments, fieldNames });
 h(KitTreeSelect, { treeData: departments, fieldNames, clearValue: null });
 h(KitUpload, { recordKey: 0, maxCount: 1, upload: async () => ({ id: 1 }) });
+validateFile({ name: 'a.txt', type: 'text/plain', size: 1 }, { accept: null });
 const uploadProps: KitUploadProps = {
+  accept: null,
   upload: async () => ({}),
   fileList: [],
   onRemove: (file) => file.name !== '保留.pdf',
@@ -280,6 +289,7 @@ void [
   toolbar,
 ];
 const imageUpload: KitImageUploadProps = {
+  accept: null,
   upload: async (file, { signal }) => ({ name: file.name, aborted: signal.aborted }),
   actionLabels: { save: '确认名称' },
   onPreview: (file) => file.name.toUpperCase(),

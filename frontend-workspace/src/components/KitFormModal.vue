@@ -50,7 +50,7 @@ import { cloneQuery } from '../utils/index.js';
 import { useAsyncTask } from '../hooks/index.js';
 import { useFieldSnapshot } from '../hooks/useFieldSnapshot.js';
 import { getErrorMessage } from './internal/errorMessage.js';
-import { provideFormUploads } from './internal/formUploads.js';
+import { isUploadDisplayField, provideFormUploads } from './internal/formUploads.js';
 import { useKitMessages } from './internal/messages.js';
 import KitModal from './KitModal.vue';
 
@@ -84,11 +84,9 @@ const uploadError = computed(() => (props.allowIncompleteUploads ? '' : getUploa
 const errorMessage = computed(() =>
   showUploadError.value ? uploadError.value : submitError.value,
 );
-// 本地文件上传时，进度和 Ant 异步生成的缩略图只用于展示，不影响草稿保存。
-const draft = useFieldSnapshot(model, (field, key) => {
-  if (!props.allowIncompleteUploads || (key !== 'percent' && key !== 'thumbUrl')) return false;
-  return field.status === 'uploading' && field.originFileObj instanceof Blob;
-});
+const draft = useFieldSnapshot(model, (field, key) =>
+  isUploadDisplayField(field, key, props.allowIncompleteUploads),
+);
 let baseline;
 let sessionSubmit;
 const session = ref(0);
@@ -169,21 +167,23 @@ async function save() {
   if (!checkUploads()) return;
   const currentSession = session.value;
   const isCurrent = () => scope.active && props.open && session.value === currentSession;
+  let saved;
   try {
-    const saved = await run(sessionSubmit);
-    if (!saved || !isCurrent()) return;
-    baseline = saved.submitted;
-    emit('saved', saved.result, saved.values);
-    // saved 回调可立即切换到下一条记录，自定义控件也可能在请求期间回填草稿。
-    await nextTick();
-    if (isCurrent() && draft.value === baseline) emit('update:open', false);
+    saved = await run(sessionSubmit);
   } catch (cause) {
     // 切换记录或关闭弹窗才忽略结果。适配器自己的超时也可能抛出 AbortError。
     if (!isCurrent()) return;
     submitError.value = getErrorMessage(cause, messages.value.saveFailed);
     if (submitError.value) scrollToAlert();
     emit('error', cause);
+    return;
   }
+  if (!saved || !isCurrent()) return;
+  baseline = saved.submitted;
+  emit('saved', saved.result, saved.values);
+  // saved 回调可立即切换到下一条记录，自定义控件也可能在请求期间回填草稿。
+  await nextTick();
+  if (isCurrent() && draft.value === baseline) emit('update:open', false);
 }
 
 // 父组件更新完同批 props 后，一起绑定草稿和保存函数。旧字段的异步回填只能改到旧草稿。

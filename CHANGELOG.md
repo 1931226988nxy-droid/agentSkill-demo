@@ -4,6 +4,22 @@
 
 ## Unreleased
 
+### 接入说明
+
+- 本地 `KitTable` 动态移除 `#search` 时保留草稿、已提交条件和页码。需要重置时调用 `getData()`。`KitTableUpload` 仍会自动恢复最新初始条件并回到第一页。
+- `KitTable.paginationOptions` 的类型移除了原本会被覆盖的 `page`、`pageSize` 和 `total`。请将这些字段传给表格顶层。分页回调和两种 `changePage` 调用方式保持兼容。
+
+### 修复
+
+- `KitTreeTableLayout` 卸载空闲实例时保留其他分栏正在使用的拖拽样式。
+- 上传组件和 `validateFile` 支持 `accept: null`，按省略参数处理。`KitImageUpload` 默认限制为图片，显式空字符串仍表示不限类型。
+- `KitTable` 本地、外部供数和内置请求模式都保留 Ant 勾选列和展开列的指定位置，避免响应式列数组多出空白列。
+- 三个上传组件在本轮父级更新后回写进度。替换附件列表时，已移除文件的请求结果和进度不会覆盖新列表。
+- `useAsyncTask` 支持在同步监听器中复用或取消任务，手动取消时可在 `abort` 回调里立即重试。所属作用域销毁后不会重新启动任务。
+- `useTableQuery` 在加载状态变化时被同步销毁或替换后，不再调用旧查询的 `fetcher`。
+- `KitUpload` 忽略非有限进度。上传完成后生成的本地缩略图不再让 `KitFormModal` 误判草稿已修改。
+- 表格和图片上传、表单保存、文件下载成功后，业务监听器抛错不再触发操作失败事件。附件队列仍会继续处理后续文件。
+
 ## 0.3.0 — 2026-12-21
 
 首次版本标记以 [v0.3.0](https://github.com/1931226988nxy-droid/agentSkill-demo/tree/v0.3.0) 为准。获取标签后可用 `git rev-parse 'v0.3.0^{commit}'` 查出完整提交 SHA。应用按[交付约定](frontend-workspace/docs/enterprise-playbook.md#版本与跨电脑交付)固定源码。此版本不发布到 npm。

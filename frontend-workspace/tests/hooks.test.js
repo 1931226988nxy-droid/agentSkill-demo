@@ -10,6 +10,37 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 describe('列表查询共享状态', () => {
+  it('同步监听 loading 时销毁查询，不再调用适配器', async () => {
+    const fetcher = vi.fn(async () => ({ items: [], total: 0 }));
+    const state = useTableQuery({ fetcher });
+    watch(state.loading, () => state.dispose(), { flush: 'sync', once: true });
+    await state.refresh();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(state.loading.value).toBe(false);
+    expect(state.error.value).toBeNull();
+  });
+
+  it('重置保留草稿引用并隔离嵌套条件，同页调用仍可刷新', async () => {
+    const initialFilters = { group: { id: 1 } };
+    const fetcher = vi.fn(async () => ({ items: [], total: 60 }));
+    const state = useTableQuery({ fetcher, initialFilters });
+    const form = state.filters;
+    form.group.id = 2;
+    form.extra = '临时';
+    await state.search();
+    expect(state.applied.value.group.id).toBe(2);
+    await state.changePage({ page: 1, pageSize: 20 });
+    expect(() => state.changePage({ page: 0, pageSize: 20 })).toThrow('正整数');
+    await state.reset();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(state.filters).toBe(form);
+    expect(form).toEqual({ group: { id: 1 } });
+    form.group.id = 3;
+    fetcher.mock.lastCall[0].filters.group.id = 4;
+    expect(state.applied.value.group.id).toBe(1);
+    expect(initialFilters.group.id).toBe(1);
+  });
+
   it('相同分页与筛选刷新失败保留原结果，更换筛选后清除行与总数', async () => {
     const fetcher = vi
       .fn()
@@ -210,6 +241,80 @@ describe('列表查询共享状态', () => {
   });
 });
 describe('异步任务', () => {
+  it('作用域销毁触发取消时，abort 监听器不能再启动底层任务', async () => {
+    const scope = effectScope();
+    let retry;
+    const task = vi.fn(({ signal }) => {
+      signal.addEventListener('abort', () => {
+        retry = state.run();
+      });
+    });
+    const state = scope.run(() => useAsyncTask(task));
+    const first = state.run();
+    await Promise.resolve();
+    scope.stop();
+    const results = await Promise.allSettled([first, retry]);
+    expect(task).toHaveBeenCalledOnce();
+    for (const result of results) {
+      expect(result).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } });
+    }
+    expect(state.loading.value).toBe(false);
+  });
+
+  it('同步监听 loading 时再次调用 run 仍复用同一个任务', async () => {
+    const task = vi.fn(async (_, value) => value);
+    const state = useAsyncTask(task);
+    let repeated;
+    watch(
+      state.loading,
+      (busy) => {
+        if (busy) repeated = state.run('重复');
+      },
+      { flush: 'sync', once: true },
+    );
+    const first = state.run('首次');
+    await expect(first).resolves.toBe('首次');
+    expect(repeated).toBe(first);
+    expect(task).toHaveBeenCalledOnce();
+  });
+
+  it('同步监听 loading 取消后，下一次 run 可以正常执行', async () => {
+    const task = vi.fn(async (_, value) => value);
+    const state = useAsyncTask(task);
+    watch(
+      state.loading,
+      (busy) => {
+        if (busy) state.cancel();
+      },
+      { flush: 'sync', once: true },
+    );
+    await expect(state.run('取消')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(state.loading.value).toBe(false);
+    expect(task).not.toHaveBeenCalled();
+    await expect(state.run('重试')).resolves.toBe('重试');
+  });
+
+  it('abort 监听器可立即重试，旧任务结束不会清除新任务', async () => {
+    const retry = deferred();
+    let second;
+    const state = useAsyncTask(({ signal }, attempt) => {
+      if (attempt === 2) return retry.promise;
+      signal.addEventListener('abort', () => {
+        second = state.run(2);
+      });
+      return '旧结果';
+    });
+    const first = state.run(1);
+    await Promise.resolve();
+    state.cancel();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(state.loading.value).toBe(true);
+    expect(state.run(3)).toBe(second);
+    retry.resolve('新结果');
+    await expect(second).resolves.toBe('新结果');
+    expect(state.loading.value).toBe(false);
+  });
+
   it('并发调用只执行一次，完成后可再次执行', async () => {
     const job = deferred(),
       task = vi.fn().mockReturnValueOnce(job.promise).mockResolvedValueOnce('next');

@@ -21,6 +21,22 @@ test('树筛选、查询和重置操作改变真实列表', async ({ page }) => 
   await expect(page.getByRole('cell', { name: '共享图标', exact: true })).toBeVisible();
 });
 
+test('拖动树表分隔条时禁用文本选择，松开后恢复并停止调整', async ({ page }) => {
+  const separator = page.getByRole('separator', { name: '调整左侧宽度' });
+  const body = page.locator('body');
+  const before = Number(await separator.getAttribute('aria-valuenow'));
+  const { x, y } = await separator.boundingBox();
+  await page.mouse.move(x + 5, y + 30);
+  await page.mouse.down();
+  await expect(body).toHaveCSS('user-select', 'none');
+  await page.mouse.move(x + 45, y + 30);
+  await expect(separator).toHaveAttribute('aria-valuenow', String(before + 40));
+  await page.mouse.up();
+  await expect(body).not.toHaveCSS('user-select', 'none');
+  await page.mouse.move(x + 80, y + 30);
+  await expect(separator).toHaveAttribute('aria-valuenow', String(before + 40));
+});
+
 test('分隔条仅在交互时显示调宽提示', async ({ page }) => {
   await page.setViewportSize({ width: 838, height: 901 });
   const separator = page.getByRole('separator', { name: '调整左侧宽度' });

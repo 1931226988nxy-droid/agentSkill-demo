@@ -47,10 +47,7 @@ const props = defineProps({
   checkStrictly: Boolean,
   checkedKeys: [Array, Object],
   defaultCheckedKeys: Array,
-  fieldNames: {
-    type: Object,
-    default: () => ({ label: 'title', value: 'key', children: 'children' }),
-  },
+  fieldNames: Object,
   searchable: { type: Boolean, default: true },
   searchPlaceholder: { type: String, default: '搜索分类' },
 });

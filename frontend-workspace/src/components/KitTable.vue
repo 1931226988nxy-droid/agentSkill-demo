@@ -24,19 +24,19 @@
       :message="refreshMessage"
     >
       <template #action>
-        <Button size="small" @click="query.refresh">{{ messages.retry }}</Button>
+        <Button size="small" @click="remote.refresh">{{ messages.retry }}</Button>
       </template>
     </Alert>
     <Table
       :key="requestKey"
       ref="tableRef"
       v-bind="{ size: 'small', bordered: true, ...$attrs }"
-      :columns="isClient ? localTable.columns : columns"
+      :columns="tableColumns"
       :data-source="rows"
       :row-key="rowKey"
       :row-selection="selection"
       :pagination="clientPagination"
-      :loading="props.loading || (request && requestLoading)"
+      :loading="props.loading || remote?.loading"
       @change="handleTableChange"
     >
       <template v-for="name in antSlotNames()" #[name]="scope">
@@ -47,8 +47,8 @@
       </template>
       <template v-if="!$slots.emptyText" #emptyText>
         <Empty :description="emptyDescription">
-          <template v-if="request && requestError && !rows.length" #default>
-            <Button @click="query.refresh">{{ messages.retry }}</Button>
+          <template v-if="remote?.error && !rows.length" #default>
+            <Button @click="remote.refresh">{{ messages.retry }}</Button>
           </template>
         </Empty>
       </template>
@@ -73,17 +73,7 @@
 </template>
 
 <script setup>
-import {
-  computed,
-  onBeforeUnmount,
-  onBeforeUpdate,
-  onMounted,
-  ref,
-  shallowRef,
-  toRaw,
-  useSlots,
-  watch,
-} from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, toRaw, useSlots, watch } from 'vue';
 import { Alert, Button, Empty, Form, Grid, Table } from 'ant-design-vue';
 import KitPagination from './KitPagination.vue';
 import { getErrorMessage } from './internal/errorMessage.js';
@@ -92,9 +82,10 @@ import { useKitMessages } from './internal/messages.js';
 import {
   hasResponsiveColumn,
   prepareLocalColumns,
+  restoreSpecialColumn,
   visibleFiltersChanged,
 } from './internal/tableColumns.js';
-import { createTableQuery } from '../hooks/useTableQuery.js';
+import { createTableRequest, createTableState } from '../hooks/useTableQuery.js';
 import { cloneQuery } from '../utils/index.js';
 
 // 传入 request 时表格管理请求取消和服务端分页。传入 dataSource 时由调用方提供数据，
@@ -148,49 +139,47 @@ const isClient = computed(() => !hasRequest.value && props.mode === 'client');
 
 const selection = useTableSelection(props);
 
-const { query, cancelRequest } = createTableQuery({
-  initialFilters: props.initialQuery,
-  pageSize: props.pageSize ?? props.defaultPageSize,
-  fetcher: ({ filters, page, pageSize, signal }) =>
-    props.request({ ...filters, page, pageSize }, { signal }),
-  onPageClamp: (page) => emit('update:page', page),
-  onRequestError: (cause) => emit('request-error', cause),
-});
-const {
-  filters: form,
-  applied: submittedFilters,
-  page,
-  pageSize,
-  loading: requestLoading,
-  error: requestError,
-} = query;
-page.value = props.page;
+const state = createTableState(
+  props.initialQuery,
+  props.pageSize ?? props.defaultPageSize,
+  props.page,
+);
+const { filters: form, applied: submittedFilters, page, pageSize, setPagination } = state;
+const remote = ref(hasRequest.value ? createRemote() : null);
+onBeforeUnmount(() => remote.value?.dispose());
+
+// 仅在启用内置请求时创建远程状态。更换函数引用仍沿用同一数据源。
+function createRemote() {
+  return createTableRequest(state, {
+    fetcher: ({ filters, page, pageSize, signal }) =>
+      props.request({ ...filters, page, pageSize }, { signal }),
+    onPageClamp: (page) => emit('update:page', page),
+    onRequestError: (cause) => emit('request-error', cause),
+  });
+}
 
 // 全局提示会自动消失，旧行旁仍需标明数据状态。错误原因只展示一次。
 const refreshMessage = computed(() => {
-  if (!props.request || !query.items.value.length || !requestError.value) return '';
-  const message = getErrorMessage(requestError.value, messages.value.retryLater);
+  const source = remote.value;
+  if (!source?.items.length || !source.error) return '';
+  const message = getErrorMessage(source.error, messages.value.retryLater);
   return messages.value.refreshFailed + message;
 });
 const emptyDescription = computed(() => {
-  const error = props.request ? requestError.value : props.error;
+  const error = remote.value ? remote.value.error : props.error;
   return error ? messages.value.loadFailed : props.emptyText;
 });
 
-onMounted(() => {
-  if (props.request) query.refresh();
-});
+onMounted(() => remote.value?.refresh());
 
 // 查询提交当前草稿并回到首页，翻页沿用上次提交的快照。
 async function submitSearch() {
-  submittedFilters.value = cloneQuery(toRaw(form));
-  if (page.value !== 1) {
-    page.value = 1;
-    emit('update:page', 1);
-  }
+  const previousPage = page.value;
+  state.submitFilters();
+  if (previousPage !== 1) emit('update:page', 1);
 
-  if (props.request) {
-    await query.refresh();
+  if (remote.value) {
+    await remote.value.refresh();
     return;
   }
   const filters = cloneQuery(toRaw(submittedFilters.value));
@@ -199,20 +188,11 @@ async function submitSearch() {
 
 // 公开的 getData 按最新初值重置，保留插槽持有的 form 引用。
 function resetAndSearch() {
-  for (const key of Object.keys(form)) delete form[key];
-  Object.assign(form, cloneQuery(props.initialQuery));
+  state.resetFilters(props.initialQuery);
   return submitSearch();
 }
 
 defineExpose({ tableRef, onSearch: submitSearch, getData: resetAndSearch });
-
-// 移除搜索插槽后，本地列表不应继续按隐藏的条件过滤。
-let hadSearch = Boolean(slots.search);
-onBeforeUpdate(() => {
-  const hasSearch = Boolean(slots.search);
-  if (hadSearch && !hasSearch && isClient.value) resetAndSearch();
-  hadSearch = hasSearch;
-});
 
 // 本地列筛选。仅响应式列可见性依赖断点，移除这类列时一并释放订阅。
 const screens = shallowRef({});
@@ -234,7 +214,7 @@ const LocalBreakpoints = {
 
 // 本地搜索先筛选完整数组，再由 Ant 应用列筛选、排序和分页。
 const rows = computed(() => {
-  if (props.request) return query.items.value;
+  if (remote.value) return remote.value.items;
   if (!isClient.value || !props.filterRow) return props.dataSource;
   return props.dataSource.filter((row) => props.filterRow(row, submittedFilters.value));
 });
@@ -248,6 +228,9 @@ const localTable = computed((previous) => {
   const pagedRows = isClient.value && props.pagination ? rows.value : null;
   return prepareLocalColumns(props.columns, screens.value, columnFilters.value, pagedRows);
 });
+const tableColumns = computed(() =>
+  isClient.value ? localTable.value.columns : props.columns.map(restoreSpecialColumn),
+);
 
 function handleTableChange(pager, filters, sorter, extra) {
   if (extra?.action === 'paginate') return;
@@ -258,7 +241,7 @@ function handleTableChange(pager, filters, sorter, extra) {
 }
 
 const resultTotal = computed(() => {
-  if (props.request) return query.total.value;
+  if (remote.value) return remote.value.total;
   if (!isClient.value) return props.total;
 
   return props.pagination ? localTable.value.total : rows.value.length;
@@ -283,27 +266,18 @@ const pagerOptions = computed(() => {
   return options;
 });
 
-function clampLocalPage(requestedPage, size) {
-  const current = Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1;
+function clampLocalPage(current, size) {
   const lastPage = Math.max(1, Math.ceil(resultTotal.value / size));
   return Math.max(1, Math.min(current, lastPage));
-}
-
-function setPagination(nextPage, nextSize) {
-  if (nextPage === page.value && nextSize === pageSize.value) return false;
-  page.value = nextPage;
-  pageSize.value = nextSize;
-  return true;
 }
 
 // 默认分页器和自定义插槽都走这里，支持 changePage({ page, pageSize }) 和 changePage(page, size)。
 function changePage(value, size = pageSize.value) {
   const target = typeof value === 'number' ? { page: value, pageSize: size } : value;
-  const { page: requestedPage, pageSize: nextSize } = target;
-  if (![requestedPage, nextSize].every((n) => Number.isInteger(n) && n > 0)) return;
-
+  let nextPage = state.resolvePage(target);
+  if (!nextPage) return;
+  const nextSize = target.pageSize;
   const sizeChanged = nextSize !== pageSize.value;
-  let nextPage = sizeChanged ? 1 : requestedPage;
   if (isClient.value) nextPage = clampLocalPage(nextPage, nextSize);
   if (!setPagination(nextPage, nextSize)) return;
 
@@ -314,7 +288,7 @@ function changePage(value, size = pageSize.value) {
   if (sizeChanged) props.paginationOptions['onUpdate:pageSize']?.(nextSize);
   props.paginationOptions.onChange?.(change);
   emit('page-change', change);
-  if (props.request) query.refresh();
+  remote.value?.refresh();
 }
 
 // 同一轮的父级更新只处理一次。替换请求函数本身不代表切换数据源。
@@ -329,23 +303,21 @@ watch(
 );
 
 function syncFromProps(next, previous) {
-  const sourceChanged =
-    next.requestKey !== previous.requestKey || (next.hasRequest && !previous.hasRequest);
+  const keyChanged = next.requestKey !== previous.requestKey;
   const pageChanged = next.page !== previous.page;
   const sizeChanged = next.pageSize !== previous.pageSize;
   const nextSize = sizeChanged ? (next.pageSize ?? props.defaultPageSize) : pageSize.value;
 
-  if (sourceChanged) {
-    columnFilters.value = {};
-    query.items.value = [];
-    query.total.value = 0;
+  if (keyChanged || next.hasRequest !== previous.hasRequest) {
+    remote.value?.dispose();
+    remote.value = next.hasRequest ? createRemote() : null;
+    if (keyChanged || next.hasRequest) columnFilters.value = {};
     if (next.hasRequest) {
       setPagination(pageChanged ? next.page : page.value, nextSize);
       resetAndSearch();
       return;
     }
   }
-  if (previous.hasRequest && !next.hasRequest) cancelRequest();
 
   // 父级同时指定页码和页容量时，以指定页码为准。同步回写不再触发 page-change。
   let nextPage = page.value;
@@ -353,16 +325,17 @@ function syncFromProps(next, previous) {
   else if (nextSize !== pageSize.value) nextPage = 1;
   if (!setPagination(nextPage, nextSize)) return;
   if (sizeChanged && nextPage !== next.page) emit('update:page', nextPage);
-  if (next.hasRequest) query.refresh();
+  remote.value?.refresh();
 }
 
 // 路由可在加载期间同时恢复页码和筛选。完整数据就绪后才校正越界页码。
 watch(
   () => {
     if (!isClient.value || !props.pagination || props.loading) return;
+    const current = Number.isFinite(page.value) ? Math.trunc(page.value) : 1;
     return {
       filters: localTable.value.visibleFilters,
-      page: clampLocalPage(page.value, pageSize.value),
+      page: clampLocalPage(current, pageSize.value),
     };
   },
   (next, previous) => {

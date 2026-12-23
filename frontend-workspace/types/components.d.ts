@@ -189,7 +189,8 @@ export type KitTableProps<
     defaultPageSize?: number;
     total?: number;
     pagination?: boolean;
-    paginationOptions?: KitPaginationProps;
+    /** 分页器的展示选项和事件。页码、页容量、总数使用表格顶层属性。 */
+    paginationOptions?: Omit<KitPaginationProps, 'page' | 'pageSize' | 'total'>;
     loading?: boolean;
     /** 外部供数失败且无行时显示“加载失败”。自定义 emptyText 插槽优先。 */
     error?: unknown;
@@ -244,6 +245,7 @@ export type KitTreeSelectProps = Omit<TreeSelectProps, 'treeData' | 'fieldNames'
 export const KitTreeSelect: PublicComponent<KitTreeSelectProps>;
 export type UploadAdapter = (
   file: File,
+  /** onProgress 接收 0 到 100 的百分比，忽略非有限数值。进度在本轮组件更新后写回。 */
   context: AbortContext & { onProgress(percent: number): void },
 ) => Promise<Record<string, unknown> | void>;
 export type KitUploadFile = NonNullable<UploadProps['fileList']>[number] & {
@@ -254,6 +256,7 @@ type UploadChange = Omit<Parameters<NonNullable<UploadProps['onChange']>>[0], 'f
 };
 export type KitUploadProps = Omit<
   UploadProps,
+  | 'accept'
   | 'action'
   | 'customRequest'
   | 'data'
@@ -270,6 +273,8 @@ export type KitUploadProps = Omit<
 > & {
   fileList?: KitUploadFile[];
   upload: UploadAdapter;
+  /** null 或空字符串表示不限文件类型。 */
+  accept?: string | null;
   maxSizeMb?: number;
   recordKey?: string | number;
   beforeUpload?: (file: File, files: File[]) => boolean | void | Promise<boolean | void>;
@@ -285,7 +290,8 @@ export interface KitImageUploadProps {
   concurrency?: number;
   fileList?: KitUploadFile[];
   upload: UploadAdapter;
-  accept?: string;
+  /** null 使用组件默认值，空字符串表示不限文件类型。 */
+  accept?: string | null;
   maxSizeMb?: number;
   multiple?: boolean;
   disabled?: boolean;

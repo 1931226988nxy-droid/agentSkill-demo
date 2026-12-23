@@ -67,6 +67,59 @@ it('表单感知校验、上传与失败状态，Ant 悬浮提示不会泄露请
   expect(getUploadError()).toBe('');
 });
 
+it('普通上传忽略非有限进度，有限值仍限制在 0 到 100', async () => {
+  const { wrapper, files, jobs, component } = mountUpload();
+  await choose(wrapper, 'cover.png');
+  const { onProgress } = jobs[0];
+  onProgress(60);
+  await nextTick();
+  const count = component.emitted('change').length;
+  for (const invalid of [NaN, Infinity, -Infinity]) onProgress(invalid);
+  await nextTick();
+  expect(component.emitted('change')).toHaveLength(count);
+  expect(files.value[0].percent).toBe(60);
+  for (const [value, expected] of [
+    [-2, 0],
+    [120, 100],
+  ]) {
+    onProgress(value);
+    await nextTick();
+    expect(files.value[0].percent).toBe(expected);
+  }
+});
+
+it('上传完成后才生成的本地缩略图不影响保存和关闭', async () => {
+  let finishPreview, finishSave;
+  const submit = vi.fn(() => new Promise((resolve) => (finishSave = resolve)));
+  const wrapper = mount(KitFormModal, {
+    props: { open: true, getContainer: false, initialValues: { files: [] }, submit },
+    slots: {
+      default: ({ model }) =>
+        h(KitUpload, {
+          listType: 'picture',
+          previewFile: () => new Promise((resolve) => (finishPreview = resolve)),
+          upload: async () => ({ id: 42 }),
+          fileList: model.files,
+          'onUpdate:fileList': (files) => (model.files = files),
+        }),
+    },
+  });
+  await flushPromises();
+  await choose(wrapper, 'cover.png');
+  expect(wrapper.vm.model.files[0].status).toBe('done');
+  await wrapper.get('.ant-modal-footer .ant-btn-primary').trigger('click');
+  await flushPromises();
+  const preview = 'data:image/png;base64,dGVzdA==';
+  finishPreview(preview);
+  await flushPromises();
+  expect(wrapper.vm.model.files[0].thumbUrl).toBe(preview);
+  finishSave('ok');
+  await flushPromises();
+  expect(submit).toHaveBeenCalledOnce();
+  expect(wrapper.emitted('saved')[0][1].files[0]).toMatchObject({ data: { id: 42 }, thumbUrl: '' });
+  expect(wrapper.emitted('update:open')).toEqual([[false]]);
+});
+
 it('父级回填同一文件的成功状态后释放失败提示', async () => {
   const { wrapper, files, jobs } = mountUpload();
   await choose(wrapper, 'a.png');
@@ -175,6 +228,79 @@ it('跨批次合并后只上传列表内文件，逐个报告超限文件', asyn
   expect(getUploadError()).toBe('');
   expect(component.emitted('error').map(([, file]) => file.name)).toEqual(['c.png', 'd.png']);
 });
+
+it.each([KitUpload, KitTableUpload, KitImageUpload])(
+  '$__name 的 accept 为空值时使用默认类型，动态变更同步到选择器和校验',
+  async (Uploader) => {
+    const defaultType = Uploader === KitImageUpload ? 'image/*' : '';
+    const upload = vi.fn(async () => ({}));
+    const wrapper = mount(Uploader, { props: { accept: null, upload } });
+    const accept = () => wrapper.get('input[type=file]').attributes('accept') ?? '';
+    expect(accept()).toBe(defaultType);
+    if (defaultType) {
+      expect(wrapper.text()).toContain('支持 图片');
+      const pdf = new File(['pdf'], 'a.pdf', { type: 'application/pdf' });
+      await wrapper.getComponent(Upload).props('beforeUpload')(pdf, [pdf]);
+      expect(upload).not.toHaveBeenCalled();
+      expect(wrapper.text()).toContain('不支持该文件类型');
+    }
+    await choose(wrapper, 'a.png');
+    expect(upload).toHaveBeenCalledOnce();
+    await wrapper.setProps({ accept: '.pdf' });
+    expect(accept()).toBe('.pdf');
+    expect(wrapper.text()).toMatch(/支持\s*\.?pdf/i);
+    await choose(wrapper, 'b.png');
+    expect(upload).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain('不支持该文件类型');
+    await wrapper.setProps({ accept: '' });
+    expect(accept()).toBe('');
+    await choose(wrapper, 'c.png');
+    expect(upload).toHaveBeenCalledTimes(2);
+  },
+);
+
+for (const Uploader of [KitUpload, KitTableUpload, KitImageUpload]) {
+  it.each(['成功', '失败', '切换前上报进度', '切换后上报进度'])(
+    Uploader.__name + ' 在父级更换附件的同一轮收到旧请求%s，不覆盖新列表',
+    async (action) => {
+      const files = ref([]);
+      const recordKey = ref(1);
+      let job;
+      const upload = (_, context) =>
+        new Promise((resolve, reject) => {
+          job = { ...context, resolve, reject };
+        });
+      const update = vi.fn((list) => {
+        files.value = list;
+      });
+      const wrapper = mount({
+        render: () =>
+          h(Uploader, {
+            ...(Uploader === KitUpload && { recordKey: recordKey.value }),
+            fileList: files.value,
+            'onUpdate:fileList': update,
+            upload,
+          }),
+      });
+      await choose(wrapper, 'old.png');
+      expect(files.value[0].name).toBe('old.png');
+      update.mockClear();
+      if (action === '成功') job.resolve({ id: 'old' });
+      if (action === '失败') job.reject(new Error('旧请求失败'));
+      if (action === '切换前上报进度') job.onProgress(30);
+      recordKey.value = 2;
+      files.value = [{ uid: 'new', name: 'new.png', status: 'done' }];
+      if (action === '切换后上报进度') job.onProgress(60);
+      await flushPromises();
+      expect(files.value.map((file) => file.name)).toEqual(['new.png']);
+      expect(update).not.toHaveBeenCalled();
+      const component = wrapper.getComponent(Uploader);
+      expect(component.emitted('success')).toBeUndefined();
+      expect(component.emitted('error')).toBeUndefined();
+      expect(job.signal.aborted).toBe(true);
+    },
+  );
+}
 
 it('父级移除后中止对应文件，忽略旧进度和完成，其余文件继续上传', async () => {
   const { wrapper, files, jobs, component } = mountUpload();
@@ -341,6 +467,24 @@ it('默认最多上传五个文件，超限文件不发请求也不阻止表单�
   await flushPromises();
   expect(getUploadError()).toBe('');
   expect(component.emitted('success')).toHaveLength(5);
+});
+
+it('已有附件占满名额时，逐个提示超限，释放名额后能立即上传', async () => {
+  const { wrapper, files, jobs, component, getUploadError } = mountUpload({ maxCount: 2 });
+  files.value = [
+    { uid: '1', name: 'a.png' },
+    { uid: '2', name: 'b.png' },
+  ];
+  await nextTick();
+  await choose(wrapper, 'c.png', 'd.png');
+  expect(jobs).toHaveLength(0);
+  expect(getUploadError()).toBe('');
+  expect(component.emitted('error').map(([, file]) => file.name)).toEqual(['c.png', 'd.png']);
+  files.value.pop();
+  await nextTick();
+  await choose(wrapper, 'e.png');
+  expect(jobs.map(({ file }) => file.name)).toEqual(['e.png']);
+  expect(files.value.map((file) => file.name)).toEqual(['a.png', 'e.png']);
 });
 
 it('单选只上传列表保留的文件，替换时取消前一个请求', async () => {

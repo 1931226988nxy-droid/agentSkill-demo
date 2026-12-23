@@ -36,7 +36,7 @@ export function findTreeNode<T extends object>(
 ): T | undefined;
 export function validateFile(
   file: Pick<File, 'name' | 'type' | 'size'>,
-  options?: { accept?: string; maxSizeMB?: number },
+  options?: { accept?: string | null; maxSizeMB?: number },
 ): { valid: boolean; error: string };
 export function safeFileName(name?: unknown): string;
 export function getDownloadName(contentDisposition?: string | null, fallback?: string): string;

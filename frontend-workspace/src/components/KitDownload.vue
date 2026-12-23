@@ -40,21 +40,23 @@ const { run, loading } = useAsyncTask(async ({ signal }, file, request) => {
   const { blob, filename } = await parseDownloadResponse(response, file.name);
   if (signal.aborted) return;
   downloadBlob(blob, filename);
-  emit('success', file);
 });
 
 // 处理下载点击，阻止重复发起请求，并向宿主报告下载错误。
 async function download() {
   if (loading.value) return;
   errorMessage.value = '';
+  // 父级可能原地更新同一行，点击时固定 id、name 等顶层字段。
+  const file = { ...props.file };
   try {
-    // 父级可能原地更新同一行，点击时固定 id、name 等顶层字段。
-    await run({ ...props.file }, props.request);
+    await run(file, props.request);
   } catch (cause) {
     // 组件只在卸载时取消任务，下载适配器自身的超时仍需反馈。
     if (!scope.active) return;
     errorMessage.value = getErrorMessage(cause, '下载失败，请重试');
     emit('error', cause);
+    return;
   }
+  if (scope.active) emit('success', file);
 }
 </script>

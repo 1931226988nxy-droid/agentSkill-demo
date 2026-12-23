@@ -55,7 +55,7 @@ const layout = ref(null);
 const layoutWidth = ref(0);
 const treeWidth = ref(null);
 let resizeObserver;
-let startX = 0;
+let startX;
 let startWidth = 0;
 
 // 判断当前视口是否使用窄屏布局。
@@ -95,6 +95,9 @@ function moveDrag(event) {
 
 // 结束分隔条拖拽，移除窗口监听和页面拖拽样式。
 function stopDrag() {
+  // 其他分栏可能正在拖动，空闲实例卸载时不清除页面样式。
+  if (startX === undefined) return;
+  startX = undefined;
   window.removeEventListener('pointermove', moveDrag);
   window.removeEventListener('pointerup', stopDrag);
   window.removeEventListener('pointercancel', stopDrag);

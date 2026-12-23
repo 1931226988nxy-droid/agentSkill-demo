@@ -1,4 +1,13 @@
-import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, shallowRef, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  queuePostFlushCb,
+  ref,
+  shallowReactive,
+  shallowRef,
+  watch,
+} from 'vue';
 import { Form, Upload } from 'ant-design-vue';
 import { useInjectDisabled } from 'ant-design-vue/es/config-provider/DisabledContext.js';
 import { useInjectDisabled as useCommonJsDisabled } from 'ant-design-vue/lib/config-provider/DisabledContext.js';
@@ -12,7 +21,7 @@ const validConcurrency = (value) => Number.isInteger(value) && value > 0;
 export const collectionProps = {
   fileList: { type: Array, default: () => [] },
   upload: { type: Function, required: true },
-  accept: { type: String, default: '' },
+  accept: String,
   maxSizeMb: { type: Number, default: 10 },
   multiple: { type: Boolean, default: true },
   concurrency: { type: Number, default: defaultConcurrency, validator: validConcurrency },
@@ -29,7 +38,8 @@ function extension(name) {
 let sequence = 0;
 
 /** 为表格和图片上传共用附件列表、上传请求、重命名及预览事件。 */
-export function useUploadCollection(props, emit) {
+export function useUploadCollection(props, emit, defaultAccept = '') {
+  const fileAccept = computed(() => props.accept ?? defaultAccept);
   // 一次多选可在父组件渲染前连续触发多次更新，始终从最新列表合并。
   const formItem = Form.useInjectFormItemContext();
   const parentDisabled = useInjectDisabled();
@@ -56,11 +66,11 @@ export function useUploadCollection(props, emit) {
   const uploadError = shallowRef(null);
   const errorMessage = computed(() => renameError.value || uploadError.value?.message || '');
 
-  useFormUploadStatus(() => {
-    if (queued.size || pending.size || files.value.some((file) => file.status === 'uploading'))
-      return 'uploading';
-    if (files.value.some((file) => file.status === 'error')) return 'error';
-  }, cancelUploads);
+  useFormUploadStatus(
+    () => files.value,
+    () => queued.size || pending.size,
+    cancelUploads,
+  );
 
   // 同步本地附件列表，并通过 v-model:file-list 通知父组件。
   function update(next, validate = true) {
@@ -185,7 +195,9 @@ export function useUploadCollection(props, emit) {
       queued.delete(uid);
       const controller = new AbortController();
       pending.set(uid, controller);
-      void send(job, uid, controller);
+      void send(job, uid, controller).catch((cause) =>
+        console.error('处理附件上传结果时发生异常', cause),
+      );
     }
   }
   watch(() => props.concurrency, startQueued);
@@ -194,34 +206,41 @@ export function useUploadCollection(props, emit) {
   async function send({ file, upload }, uid, controller) {
     const { signal } = controller;
     let displayedPercent;
-    try {
-      const result = await upload(file, {
-        signal,
-        // 仅接受当前请求的有限数值进度，并限制在 0～100 之间。
-        onProgress(percent) {
-          if (pending.get(uid) !== controller || !Number.isFinite(percent)) return;
-          const value = Math.max(0, Math.min(100, percent));
-          // 视图只显示整数百分比，避免同一显示值重复复制和回传整张列表。
-          if (Math.round(value) === displayedPercent) return;
-          displayedPercent = Math.round(value);
-          patch(uid, { percent: value }, false);
-        },
+    function onProgress(percent) {
+      if (!Number.isFinite(percent)) return;
+      const value = Math.max(0, Math.min(100, percent));
+      // 视图只显示整数百分比，避免同一显示值重复复制和回传整张列表。
+      const rounded = Math.round(value);
+      if (rounded === displayedPercent) return;
+      displayedPercent = rounded;
+      // 父级可能在同一轮替换附件。应用新列表后再检查任务是否仍在途。
+      queuePostFlushCb(() => {
+        if (pending.get(uid) === controller) patch(uid, { percent: value }, false);
       });
+    }
+
+    try {
+      let result;
+      try {
+        result = await upload(file, { signal, onProgress });
+      } catch (cause) {
+        await nextTick();
+        if (signal.aborted) return;
+        patch(uid, { status: 'error', error: cause });
+        fail(cause, file, uid);
+        return;
+      }
+      await nextTick();
       if (signal.aborted) return;
       const metadata = { status: 'done', percent: 100, data: result, response: result };
       if (result?.url) metadata.url = result.url;
       if (result?.thumbUrl) metadata.thumbUrl = result.thumbUrl;
       patch(uid, metadata);
       emit('success', { file, result });
-    } catch (cause) {
-      if (!signal.aborted) {
-        patch(uid, { status: 'error', error: cause });
-        fail(cause, file, uid);
-      }
     } finally {
       if (pending.get(uid) === controller) {
         pending.delete(uid);
-        // 先让宿主处理成功/失败后的列表替换或卸载，再启动后续文件。
+        // 立即停止接收进度，等宿主更新列表或卸载控件后再启动下一项。
         if (queued.size) await nextTick(startQueued);
       }
     }
@@ -234,27 +253,28 @@ export function useUploadCollection(props, emit) {
     if (!batch || batch[0] === file) uploadError.value = null;
     try {
       if (file.size === 0) throw new Error(file.name + ' 为 0 B，请选择有内容的文件。');
-      const check = validateFile(file, { accept: props.accept, maxSizeMB: props.maxSizeMb });
+      const check = validateFile(file, { accept: fileAccept.value, maxSizeMB: props.maxSizeMb });
       if (!check.valid) throw new Error(check.error);
-      let uid = file.uid;
-      while (uid == null || files.value.some((entry) => entry.uid === uid))
-        uid = 'kit-upload-' + ++sequence;
-      queued.set(uid, { file, upload: props.upload });
-      update([
-        ...files.value,
-        {
-          uid,
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          originFileObj: file,
-          status: 'uploading',
-        },
-      ]);
-      startQueued();
     } catch (cause) {
       fail(cause, file);
+      return Upload.LIST_IGNORE;
     }
+    let uid = file.uid;
+    while (uid == null || files.value.some((entry) => entry.uid === uid))
+      uid = 'kit-upload-' + ++sequence;
+    queued.set(uid, { file, upload: props.upload });
+    update([
+      ...files.value,
+      {
+        uid,
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        originFileObj: file,
+        status: 'uploading',
+      },
+    ]);
+    startQueued();
     return Upload.LIST_IGNORE;
   }
   function cancelUploads() {
@@ -263,6 +283,7 @@ export function useUploadCollection(props, emit) {
   }
   onBeforeUnmount(cancelUploads);
   return {
+    fileAccept,
     disabled,
     fieldId: formItem.id,
     files,

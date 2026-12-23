@@ -7,7 +7,7 @@
       :data="undefined"
       :transform-file="undefined"
       :file-list="fileList"
-      :accept="accept"
+      :accept="fileAccept"
       :max-count="maxCount"
       :before-upload="session.beforeUpload"
       :custom-request="customRequest"
@@ -28,7 +28,7 @@
     </Upload>
     <p class="kit-file-hint">
       单个文件不超过 {{ maxSizeMb }} MB
-      <span v-if="accept">，支持 {{ accept }}</span>
+      <span v-if="fileAccept">，支持 {{ fileAccept }}</span>
     </p>
     <Alert
       v-if="error?.message"
@@ -42,7 +42,15 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, shallowReactive, shallowRef, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  queuePostFlushCb,
+  shallowReactive,
+  shallowRef,
+  watch,
+} from 'vue';
 import { Alert, Button, Upload } from 'ant-design-vue';
 import { UploadOutlined } from '@ant-design/icons-vue';
 import { validateFile } from '../utils/index.js';
@@ -55,16 +63,17 @@ const props = defineProps({
   fileList: { type: Array, default: () => [] },
   recordKey: [String, Number],
   upload: { type: Function, required: true },
-  accept: { type: String, default: '' },
+  accept: String,
   maxSizeMb: { type: Number, default: 10 },
   maxCount: { type: Number, default: 5 },
   beforeUpload: Function,
 });
 const emit = defineEmits(['update:fileList', 'change', 'success', 'error']);
 
+const fileAccept = computed(() => props.accept ?? '');
 const error = shallowRef(null);
 const pending = shallowReactive(new Map());
-let latestFiles = props.fileList.slice();
+let latestFiles = props.fileList;
 const session = shallowRef(createSession());
 
 // Ant 在整批文件完成校验后才通知列表变更。旧批次即使已经放行，也不能回写新记录。
@@ -83,18 +92,18 @@ function createSession() {
 function resetSession() {
   session.value = createSession();
   for (const uid of pending.keys()) abort(uid);
-  latestFiles = props.fileList.slice();
+  latestFiles = props.fileList;
   error.value = null;
 }
 
 watch(() => props.recordKey, resetSession);
 onBeforeUnmount(resetSession);
 
-useFormUploadStatus(() => {
-  if (session.value.checking.size || pending.size) return 'uploading';
-  if (props.fileList.some((file) => file.status === 'uploading')) return 'uploading';
-  if (props.fileList.some((file) => file.status === 'error')) return 'error';
-}, resetSession);
+useFormUploadStatus(
+  () => props.fileList,
+  () => session.value.checking.size || pending.size,
+  resetSession,
+);
 
 function abort(uid) {
   const controller = pending.get(uid);
@@ -102,10 +111,9 @@ function abort(uid) {
   controller?.abort();
 }
 
-// 只取消原列表中被移除或替换的文件。超限文件仍由 customRequest 逐个报告。
 function abortRemovedFiles(retainedUids) {
-  for (const file of latestFiles) {
-    if (!retainedUids.has(file.uid)) abort(file.uid);
+  for (const uid of pending.keys()) {
+    if (!retainedUids.has(uid)) abort(uid);
   }
 }
 
@@ -116,20 +124,20 @@ watch(
     // 校验失败和数量超限的文件从未入列，不能因其他附件变化而清除提示。
     const failedUid = error.value?.uid;
     if (failedUid != null && statuses.get(failedUid) !== 'error') error.value = null;
-    latestFiles = props.fileList.slice();
+    latestFiles = props.fileList;
   },
 );
 
 async function validateSelection(current, file, batch) {
   // 拖入目录时，浏览器可能在切换记录、旧选择器卸载后才读到文件。
   if (current !== session.value) return Upload.LIST_IGNORE;
-  if (!batch || batch[0] === file) error.value = null;
-  const uid = file.uid ?? file;
+  if (batch[0] === file) error.value = null;
+  const { uid } = file;
   // 同批校验全部结束后 Ant 才会通知入列，在 customRequest 接手前保留批次信息。
-  current.checking.set(uid, batch ?? file);
+  current.checking.set(uid, batch);
   const isActive = () => current === session.value && current.checking.has(uid);
   try {
-    const validation = validateFile(file, { accept: props.accept, maxSizeMB: props.maxSizeMb });
+    const validation = validateFile(file, { accept: fileAccept.value, maxSizeMB: props.maxSizeMb });
     if (!validation.valid) throw new Error(validation.error);
     const accepted = await props.beforeUpload?.(file, batch);
     if (isActive() && accepted !== false) return true;
@@ -175,36 +183,41 @@ function finishRequest(uid) {
 
 // 将宿主上传请求接入 Ant Upload，转发进度与结果，并返回当前文件的取消方法。
 function customRequest({ file, onProgress, onSuccess, onError }) {
-  const uid = file.uid ?? file;
-  const isCurrentSelection = session.value.checking.delete(uid);
-  abort(uid);
+  const { uid } = file;
+  const current = session.value;
+  const selected = current.checking.delete(uid);
+  // Ant 对超限文件也调用 customRequest。等它登记回调后再报告，不占用上传任务。
+  if (!selected || !latestFiles.some((entry) => entry.uid === uid)) {
+    queueMicrotask(() => {
+      const cause = new Error(`最多允许 ${props.maxCount} 个文件，未上传 ${file.name}`);
+      onError?.(cause);
+      if (!selected || current !== session.value) return;
+      error.value = { message: cause.message };
+      emit('error', cause, file);
+    });
+    return;
+  }
+
   const controller = new AbortController();
   pending.set(uid, controller);
   const isActive = () => pending.get(uid) === controller;
 
   async function send() {
     if (!isActive()) return;
-    // Ant 先按 maxCount 裁剪列表，仍会为所有通过校验的文件调用 customRequest。
-    if (!latestFiles.some((entry) => entry.uid === uid)) {
-      pending.delete(uid);
-      const cause = new Error(`最多允许 ${props.maxCount} 个文件，未上传 ${file.name}`);
-      onError?.(cause);
-      // 旧批次里提前通过校验的文件仍会收到 Ant 回调，不再打扰新选择。
-      if (!isCurrentSelection) return;
-      error.value = { message: cause.message };
-      emit('error', cause, file);
-      return;
-    }
     let result;
     try {
       result = await props.upload(file, {
         signal: controller.signal,
         onProgress: (percent) => {
-          if (!isActive()) return;
-          onProgress?.({ percent: Math.max(0, Math.min(100, Number(percent) || 0)) });
+          if (!Number.isFinite(percent)) return;
+          // 同轮切换记录时，先让父级的新列表生效，再决定是否回写。
+          queuePostFlushCb(() => {
+            if (isActive()) onProgress?.({ percent: Math.max(0, Math.min(100, percent)) });
+          });
         },
       });
     } catch (cause) {
+      await nextTick();
       if (!isActive()) return;
       finishRequest(uid);
       const message = getErrorMessage(cause, '上传失败');
@@ -214,6 +227,7 @@ function customRequest({ file, onProgress, onSuccess, onError }) {
       emit('error', cause, file);
       return;
     }
+    await nextTick();
     if (!isActive()) return;
     finishRequest(uid);
     onSuccess?.(result || {});
@@ -221,7 +235,7 @@ function customRequest({ file, onProgress, onSuccess, onError }) {
   }
 
   // 先让 Ant 登记取消方法，再处理可能立即失败的请求。
-  Promise.resolve().then(send);
+  queueMicrotask(send);
   return {
     abort: () => {
       if (isActive()) abort(uid);

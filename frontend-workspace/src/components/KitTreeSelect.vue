@@ -30,10 +30,7 @@ const props = defineProps({
   value: { default: undefined },
   clearValue: { default: undefined },
   treeData: { type: Array, default: () => [] },
-  fieldNames: {
-    type: Object,
-    default: () => ({ label: 'title', value: 'key', children: 'children' }),
-  },
+  fieldNames: Object,
 });
 const emit = defineEmits(['update:value', 'change']);
 

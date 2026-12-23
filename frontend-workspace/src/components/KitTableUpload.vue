@@ -4,9 +4,8 @@
       ref="tableRef"
       mode="client"
       :columns="columns"
-      :data-source="files"
+      :data-source="matchingFiles"
       :initial-query="initialForm"
-      :filter-row="filterFile"
       row-key="uid"
       :row-selection="selection"
       :pagination="pagination"
@@ -15,13 +14,13 @@
       :bordered="true"
       :scroll="{ x: 520 }"
       empty-text="暂无文件"
-      @search="submittedQuery = $event"
+      @search="submittedKeyword = $event.keyword"
     >
       <template #actions="scope">
         <div class="kit-table-upload__toolbar">
           <Upload
             :id="fieldId"
-            :accept="accept"
+            :accept="fileAccept"
             :multiple="multiple"
             :disabled="disabled"
             :before-upload="addFile"
@@ -147,7 +146,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onUpdated, ref, useSlots, watch } from 'vue';
 import { Alert, Button, Input, Upload } from 'ant-design-vue';
 import {
   DeleteOutlined,
@@ -192,6 +191,7 @@ const documentIcons = {
 };
 
 const {
+  fileAccept,
   disabled,
   fieldId,
   files,
@@ -218,14 +218,6 @@ function fileIcon(name) {
   return Object.hasOwn(documentIcons, extension) ? documentIcons[extension] : FileOutlined;
 }
 
-// 按去除首尾空白的关键词匹配文件名，忽略大小写。
-function filterFile(file, form) {
-  const keyword = String(form.keyword ?? '')
-    .trim()
-    .toLowerCase();
-  return file.name.toLowerCase().includes(keyword);
-}
-
 // 用当前表单条件重新筛选附件并回到第一页。
 function onSearch() {
   return tableRef.value?.onSearch();
@@ -235,6 +227,15 @@ function onSearch() {
 function getData() {
   return tableRef.value?.getData();
 }
+
+// 附件表格移除搜索框后恢复最新初值。等待子表格收到同轮更新的 initialQuery。
+const slots = useSlots();
+let hadSearch = Boolean(slots.search);
+onUpdated(() => {
+  const hasSearch = Boolean(slots.search);
+  if (hadSearch && !hasSearch) getData();
+  hadSearch = hasSearch;
+});
 
 const labels = computed(() => ({
   upload: '上传文件',
@@ -247,7 +248,7 @@ const labels = computed(() => ({
 }));
 // 将 accept 中的格式整理成工具栏提示。
 const acceptedTypes = computed(() =>
-  (props.accept || '')
+  fileAccept.value
     .split(',')
     .map((value) => value.trim().replace(/^\./, '').toUpperCase())
     .filter(Boolean)
@@ -257,7 +258,15 @@ const initialForm = computed(() => ({
   ...props.initialQuery,
   keyword: props.initialQuery?.keyword ?? '',
 }));
-const submittedQuery = ref(initialForm.value);
+// 文件列表与跨页勾选共用一份匹配结果，只在提交时更新关键词。
+const submittedKeyword = ref(initialForm.value.keyword);
+const matchingFiles = computed(() => {
+  const keyword = String(submittedKeyword.value ?? '')
+    .trim()
+    .toLowerCase();
+  if (!keyword) return files.value;
+  return files.value.filter((file) => file.name.toLowerCase().includes(keyword));
+});
 // 把自定义默认页大小并入分页选项，去重后按数值排列。
 const paginationOptions = computed(() => ({
   pageSizeOptions: [...new Set([5, 10, 20, 50, 100, props.defaultPageSize])]
@@ -268,7 +277,7 @@ const paginationOptions = computed(() => ({
 const selectedFiles = computed(() => {
   if (!selectedKeys.value.length) return [];
   const keys = new Set(selectedKeys.value);
-  return files.value.filter((file) => keys.has(file.uid) && filterFile(file, submittedQuery.value));
+  return matchingFiles.value.filter((file) => keys.has(file.uid));
 });
 const removeSelectedLabel = computed(() =>
   selectedKeys.value.length

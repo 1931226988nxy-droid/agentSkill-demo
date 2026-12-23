@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, inject, nextTick, provide } from 'vue';
-import { Form, Input, Modal, message } from 'ant-design-vue';
+import { Button, Form, Input, Modal, message } from 'ant-design-vue';
 import { createHttpClient, HttpError } from 'frontend-kit/api';
 import {
   KitDownload,
@@ -34,6 +34,26 @@ afterEach(() => {
 });
 
 describe('表单会话与取消后的新任务', () => {
+  it('保存成功后的监听器异常不会触发保存失败', async () => {
+    const failure = new Error('刷新列表失败');
+    const wrapper = render(KitFormModal, {
+      props: {
+        open: true,
+        submit: async () => '已保存',
+        onSaved: () => {
+          throw failure;
+        },
+      },
+      global: { config: { warnHandler: () => {} } },
+    });
+    await flushPromises();
+    // 直接等待事件处理函数，以接住 Vue 开发模式重新抛出的监听器异常。
+    const save = wrapper.getComponent(KitModal).vm.$.vnode.props.onOk;
+    await expect(save()).rejects.toBe(failure);
+    expect(wrapper.emitted('saved')).toHaveLength(1);
+    expect(wrapper.emitted('error')).toBeUndefined();
+  });
+
   it('适配器自行中止保存时提示错误，切换记录导致的取消保持静默', async () => {
     const timeout = new DOMException('保存请求超时，请重试', 'AbortError');
     const pending = deferred();
@@ -265,6 +285,25 @@ describe('表单会话与取消后的新任务', () => {
 });
 
 describe('下载时切换文件', () => {
+  it('下载已触发时，成功监听器异常不会触发下载失败', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const failure = new Error('更新下载计数失败');
+    const wrapper = render(KitDownload, {
+      props: {
+        file: { name: '文档.txt' },
+        request: async () => new Response('ok'),
+        onSuccess: () => {
+          throw failure;
+        },
+      },
+      global: { config: { warnHandler: () => {} } },
+    });
+    const download = wrapper.getComponent(Button).vm.$.vnode.props.onClick;
+    await expect(download()).rejects.toBe(failure);
+    expect(click).toHaveBeenCalledOnce();
+    expect(wrapper.emitted('error')).toBeUndefined();
+  });
+
   it('适配器自行中止下载时提示错误，卸载后的失败不再上报', async () => {
     const timeout = new DOMException('下载请求超时，请重试', 'AbortError');
     const pending = deferred();

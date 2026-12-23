@@ -271,7 +271,7 @@ it.each([KitUpload, KitImageUpload, KitTableUpload])(
   },
 );
 
-it('允许保存草稿时，普通业务记录的 percent 仍计入未保存修改', async () => {
+it.each(['percent', 'thumbUrl'])('普通业务记录的 %s 仍计入未保存修改', async (key) => {
   wrapper = mount(KitFormModal, {
     props: {
       open: true,
@@ -281,7 +281,7 @@ it('允许保存草稿时，普通业务记录的 percent 仍计入未保存修�
     },
   });
   await flushPromises();
-  wrapper.vm.model.task.percent = 85;
+  wrapper.vm.model.task[key] = key === 'percent' ? 85 : '/business.png';
   document.querySelector('.ant-modal-close').click();
   await flushPromises();
   expect(document.body.textContent).toContain('有尚未保存的修改');

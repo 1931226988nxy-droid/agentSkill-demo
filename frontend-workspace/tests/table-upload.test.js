@@ -267,6 +267,28 @@ describe('表格上传', () => {
     expect(form.keyword).toBe('');
   });
 
+  it('移除搜索插槽时使用同一轮传入的最新初值', async () => {
+    const showSearch = ref(true);
+    const fileList = documents(7);
+    const wrapper = mount({
+      render: () =>
+        h(
+          KitTableUpload,
+          {
+            fileList,
+            upload: vi.fn(),
+            initialQuery: { keyword: showSearch.value ? '' : '材料6' },
+          },
+          showSearch.value ? { search: searchAsYouType } : {},
+        ),
+    });
+    await wrapper.get('input[aria-label="搜索文件"]').setValue('材料3');
+    expect(rowIds(wrapper)).toEqual(['3']);
+    showSearch.value = false;
+    await nextTick();
+    expect(rowIds(wrapper)).toEqual(['6']);
+  });
+
   it('动态移除搜索插槽还原完整列表，上传中与失败的行显示实际状态', async () => {
     const showSearch = ref(true);
     const fileList = [

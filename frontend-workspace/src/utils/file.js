@@ -4,14 +4,14 @@ import { HttpError } from './http.js';
  * 按大小上限和 accept 中的扩展名、MIME 类型或通配符校验文件，返回校验结果与提示。
  * 服务端仍需核验实际内容、大小和访问权限。
  * @param {Pick<File, 'name' | 'type' | 'size'>} file
- * @param {{accept?: string, maxSizeMB?: number}} [options]
+ * @param {{accept?: string | null, maxSizeMB?: number}} [options]
  * @returns {{valid: boolean, error: string}}
  */
-export function validateFile(file, { accept = '', maxSizeMB = 10 } = {}) {
+export function validateFile(file, { accept, maxSizeMB = 10 } = {}) {
   if (!Number.isFinite(maxSizeMB) || maxSizeMB < 0) throw new Error('maxSizeMB 必须为非负有限数值');
   if (file.size > maxSizeMB * 1024 * 1024)
     return { valid: false, error: `文件不能超过 ${maxSizeMB} MB` };
-  const types = accept
+  const types = (accept ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
